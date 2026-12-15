@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { RecRow } from '#lib/recs.svelte.ts';
+	import { achClass } from '#lib/maimai.ts';
 
 	let { row, range, labels = true, thick = false }: { row: RecRow; range: [number, number]; labels?: boolean; thick?: boolean } =
 		$props();
@@ -21,7 +22,7 @@
 </div>
 {#if labels}
 	<div class="labels num" aria-hidden="true">
-		<span>{row.best == null ? 'Never played' : `Best ${f(row.best)}`}</span>
+		<span>{#if row.best == null}Never played{:else}Best <span class="ach {achClass(row.best)}">{f(row.best)}</span>{/if}</span>
 		{#if row.targetAchievement != null}
 			<span>Usual {f(row.usual)}</span>
 			<span class="tone-{row.tone}">{row.targetRank} {row.targetAchievement.toFixed(1)}%</span>

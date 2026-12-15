@@ -47,3 +47,18 @@ export function chartTypeLabel(t: string | null | undefined): string {
 	if (t === 'music_standard') return 'STD';
 	return t ?? '';
 }
+
+/** Rank thresholds, highest first (matches the server's RANKS). */
+export const RANK_THRESHOLDS: [number, string][] = [
+	[100.5, 'SSS+'], [100.0, 'SSS'], [99.5, 'SS+'], [99.0, 'SS'], [98.0, 'S+'], [97.0, 'S'],
+	[94.0, 'AAA'], [90.0, 'AA'], [80.0, 'A'], [0, 'below A']
+];
+export const rankOf = (a: number | null | undefined) =>
+	a == null ? null : RANK_THRESHOLDS.find(([t]) => a >= t)![1];
+
+/** CSS class giving a rank its maishift-style colour (app.css); S and up only. */
+export function rankClass(rank: string | null | undefined): string {
+	const k: Record<string, string> = { S: 'rk-s', 'S+': 'rk-sp', SS: 'rk-ss', 'SS+': 'rk-ssp', SSS: 'rk-sss', 'SSS+': 'rk-sssp' };
+	return (rank && k[rank]) || '';
+}
+export const achClass = (a: number | null | undefined) => rankClass(rankOf(a));

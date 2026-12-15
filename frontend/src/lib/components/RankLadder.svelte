@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { LadderStep } from '#lib/types.ts';
+	import { rankClass } from '#lib/maimai.ts';
 
 	/** cells: six in a row (cards, table); grid: 3x2 with thresholds (detail panel) */
 	let { steps, target = null, layout = 'cells' }: { steps: LadderStep[]; target?: string | null; layout?: 'cells' | 'grid' | 'row' } =
@@ -12,14 +13,14 @@
 
 {#if layout === 'row'}
 	{#each steps as s (s.rank)}
-		<span class="cell num" class:target={s.rank === target} class:dim={s.reached || s.gain <= 0} aria-label={label(s)}>
+		<span class="cell num {rankClass(s.rank)}" class:target={s.rank === target} class:dim={s.reached || s.gain <= 0} aria-label={label(s)}>
 			{text(s)}
 		</span>
 	{/each}
 {:else}
 	<ul class="ladder {layout}" aria-label="Rating gain by rank">
 		{#each steps as s (s.rank)}
-			<li class:target={s.rank === target} class:dim={s.reached || s.gain <= 0} aria-label={label(s)}>
+			<li class={rankClass(s.rank)} class:target={s.rank === target} class:dim={s.reached || s.gain <= 0} aria-label={label(s)}>
 				<span class="rank" aria-hidden="true">{s.rank}{#if layout === 'grid'}<span class="at num">{s.achievement}%</span>{/if}</span>
 				<span class="gain num" aria-hidden="true">{text(s)}</span>
 				{#if layout === 'cells'}<span class="at num" aria-hidden="true">{s.achievement}%</span>{/if}
@@ -63,7 +64,7 @@
 		font-size: 0.64rem;
 		font-weight: 700;
 		letter-spacing: 0.04em;
-		color: #cfcfcf;
+		color: var(--rk, #cfcfcf);
 	}
 	.grid .rank {
 		font-size: 0.72rem;
@@ -71,7 +72,7 @@
 	.gain {
 		font-size: 0.9rem;
 		font-weight: 600;
-		color: var(--good);
+		color: var(--rk, var(--good));
 	}
 	.grid .gain {
 		font-size: 1.05rem;
@@ -86,8 +87,8 @@
 		font-size: 0.68rem;
 	}
 	.target {
-		background: var(--good-bg);
-		border-color: var(--good-line);
+		background: color-mix(in srgb, var(--rk, var(--good)) 14%, #141414);
+		border-color: color-mix(in srgb, var(--rk, var(--good)) 60%, #141414);
 	}
 	.dim .gain,
 	.dim .rank,
@@ -97,7 +98,7 @@
 	.cell {
 		font-size: 0.85rem;
 		font-weight: 600;
-		color: var(--good);
+		color: var(--rk, var(--good));
 		padding: 6px 0;
 		border-radius: 7px;
 	}
