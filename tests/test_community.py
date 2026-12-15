@@ -132,3 +132,44 @@ def test_empty_tail_is_extrapolated_not_flat():
     b = comm.bs[1]
     assert all(b[x] < b[y] for x, y in zip(list(b), list(b)[1:]))
     assert comm.chance(1, "diff_master", 100.5, 99.3) < 0.2
+
+
+def test_search_charts(tmp_path):
+    path = tmp_path / "s.db"
+    db.init(path)
+    con = db.connect(path)
+    _seed(con)
+    band = community.band_for(con.execute("SELECT SUM(rating) FROM records WHERE in_best IS NOT NULL").fetchone()[0])
+    _band_like_player(con, band)
+    # song1 gets a BASIC chart without a constant-range stat, plus a same-titled chart in another region
+    con.execute("INSERT INTO charts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("intl", 5001, 1, "song1", "", "", "music_dx", "diff_basic", "5", 5.0, "official", 20, "j1"))
+    con.execute("INSERT INTO charts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("jp", 7001, 1, "song1", "", "", "music_dx", "diff_expert", "12", 12.0, "official", 20, "j1"))
+
+    res = recommend.search_charts(con, "P", "song1")
+    titles = [s["title"] for s in res["songs"]]
+    assert titles[0] == "song1" and set(titles) == {"song1", *(f"song1{i}" for i in range(0, 10))}
+    charts = res["songs"][0]["charts"]
+    assert [c["chartId"] for c in charts] == [5001, 1]  # intl only, BASIC before EXPERT
+    basic, expert = charts
+    assert all(s["chance"] is None for s in basic["ladder"])  # no stats: no invented chance
+    assert expert["achievement"] is not None
+    unreached = [s for s in expert["ladder"] if not s["reached"]]
+    assert unreached and all(0 <= s["chance"] <= 1 for s in unreached)
+    assert all(s["chance"] is None for s in expert["ladder"] if s["reached"])
+
+    # gains match what the recommendations tab says for the same chart
+    rec = {i["chartId"]: i for i in recommend.rating_recommendations(con, "P", 100)["items"]}
+    for song in res["songs"]:
+        for c in song["charts"]:
+            if c["chartId"] in rec:
+                assert c["ladder"] == [dict(s, chance=c2["chance"]) for s, c2 in zip(rec[c["chartId"]]["ladder"], c["ladder"])]
+
+    assert recommend.search_charts(con, "P", "%")["songs"] == []  # LIKE wildcards are literal
+    assert recommend.search_charts(con, "P", "  ")["songs"] == []
+
+    # a player with no records still gets ratings per rank, gains against empty pools, no chances
+    con.execute("INSERT INTO players (player_id, handle, region) VALUES ('Q', 'q', 'intl')")
+    other = recommend.search_charts(con, "Q", "song1")["songs"][0]["charts"][1]
+    assert other["achievement"] is None and all(s["gain"] == s["rating"] and s["chance"] is None for s in other["ladder"])

@@ -29,6 +29,7 @@
 
 	const links = [
 		{ href: '/', label: 'Recommendations' },
+		{ href: '/search', label: 'Search' },
 		{ href: '/stats', label: 'Stats' },
 		{ href: '/plays', label: 'Plays' },
 		{ href: '/records', label: 'Records' },

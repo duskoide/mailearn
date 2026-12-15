@@ -308,6 +308,12 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
         """Charts that would raise DX rating most at a target the player can realistically reach."""
         return recommend.rating_recommendations(con, pid, limit)
 
+    @app.get("/api/me/charts/search")
+    def chart_search(q: str = Query(..., min_length=1, max_length=100), pid: str = Depends(current_player),
+                     con: sqlite3.Connection = Depends(get_db)):
+        """Songs matching q with, per chart, the rating, gain and chance at each rank (local data only)."""
+        return recommend.search_charts(con, pid, q)
+
     @app.get("/api/me/recommendations/underperforming")
     def rec_under(limit: int = Query(20, ge=1, le=100), pid: str = Depends(current_player),
                   con: sqlite3.Connection = Depends(get_db)):

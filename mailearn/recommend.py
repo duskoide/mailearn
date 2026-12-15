@@ -278,20 +278,38 @@ def _label(chance: float) -> str | None:
     return next((name for at, name in LABEL_AT if chance >= at), None)
 
 
-def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -> dict:
+@dataclass
+class Context:
+    """What every per-chart estimate needs: the player's records, their own-curve model, the
+    best-50 pools and (when the band has stats) the community model."""
+    records: list
+    region: str
+    model: Model | None
+    pools: dict
+    comm: Community | None
+
+    def pool_of(self, version: int) -> str:
+        return "new" if version in set(self.pools["newVersions"]) else "old"
+
+
+def _context(con: sqlite3.Connection, pid: str) -> Context | None:
     records = _player_records(con, pid)
     if not records:
-        return {"pools": None, "model": None, "items": []}
+        return None
     region = records[0]["region"]
-    model = fit_model(records)
-    pools = _pools(con, pid, region, records)
-    new_versions = set(pools["newVersions"])
-    pool_of = lambda version: "new" if version in new_versions else "old"
+    return Context(records, region, fit_model(records), _pools(con, pid, region, records),
+                   _community(con, region, records))
+
+
+def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -> dict:
+    ctx = _context(con, pid)
+    if ctx is None:
+        return {"pools": None, "model": None, "items": []}
+    records, region, model, pools, comm = ctx.records, ctx.region, ctx.model, ctx.pools, ctx.comm
+    pool_of = ctx.pool_of
 
     def gain(pool: str, new_rating: int, current: int | None, in_best: bool) -> int:
         return _gain(pools, pool, new_rating, current, in_best)
-
-    comm = _community(con, region, records)
 
     def best_bet(chart_id, difficulty, const, ach, ap, pool, current, in_best):
         """Community model: the rank with the highest chance x gain, or None."""
@@ -424,6 +442,68 @@ def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -
         "difficultySkill": {d: round(v, 2) for d, v in comm.skill.delta.items()},
     }
     return {"pools": pools, "model": model_json, "items": played_items + unplayed_items}
+
+
+# ---- chart search ---------------------------------------------------------------------
+SEARCH_SONGS = 20
+
+
+def _like(q: str) -> str:
+    return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def search_charts(con: sqlite3.Connection, pid: str, q: str, limit: int = SEARCH_SONGS) -> dict:
+    """Songs whose title or artist matches q, each with every chart: the player's best, and for each
+    rank from S to SSS+ the rating, the gain to total rating and (with community stats) the chance.
+
+    Reads only the local DB (charts, chart_stats, records); never calls maishift."""
+    q = q.strip()
+    ctx = _context(con, pid)
+    region = ctx.region if ctx else (con.execute(
+        "SELECT region FROM players WHERE player_id=?", (pid,)).fetchone() or [None])[0]
+    if not q or not region:
+        return {"songs": []}
+    pools = ctx.pools if ctx else _pools(con, pid, region, [])
+    new_versions = set(pools["newVersions"])
+    mine = {r["chart_id"]: r for r in ctx.records} if ctx else {}
+    like = _like(q)
+    song_ids = [r[0] for r in con.execute(
+        """SELECT song_id FROM charts WHERE region=? AND song_id IS NOT NULL AND (title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\')
+           GROUP BY song_id ORDER BY MAX(instr(lower(title), lower(?)) = 1) DESC, MIN(title) LIMIT ?""",
+        (region, like, like, q, limit))]
+    if not song_ids:
+        return {"songs": []}
+    rows = con.execute(
+        f"SELECT * FROM charts WHERE region=? AND song_id IN ({','.join('?' * len(song_ids))})",
+        (region, *song_ids)).fetchall()
+    order = {d: i for i, d in enumerate(("diff_basic", "diff_advanced", "diff_expert", "diff_master", "diff_remaster"))}
+    songs: dict[int, dict] = {}
+    for c in sorted(rows, key=lambda c: (c["chart_type"] != "music_dx", order.get(c["difficulty"], 9))):
+        s = songs.setdefault(c["song_id"], {"songId": c["song_id"], "title": c["title"], "artist": c["artist"],
+                                            "jacketHash": c["jacket_hash"], "charts": []})
+        r = mine.get(c["chart_id"])
+        const, ach = c["internal_level"], (r["achievement"] if r else None)
+        ladder, pool = None, None
+        if const is not None and c["version"] is not None:
+            pool = "new" if c["version"] in new_versions else "old"
+            ap = bool(r and r["combo"] in AP)
+            ladder = _ladder(pools, pool, const, ach, ap, r["rating"] if r else None, bool(r and r["in_best"]))
+            stats = ctx and ctx.comm and c["chart_id"] in ctx.comm.bs
+            for step in ladder:
+                step["chance"] = (None if step["reached"] or not stats
+                                  else round(ctx.comm.chance(c["chart_id"], c["difficulty"], step["achievement"], ach), 3))
+        s["charts"].append({
+            "chartId": c["chart_id"], "chartType": c["chart_type"], "difficulty": c["difficulty"],
+            "level": c["level"], "internalLevel": const, "pool": pool,
+            "achievement": ach, "rank": rank_of(ach) if ach is not None else None,
+            "combo": r["combo"] if r else None, "rating": r["rating"] if r else None,
+            "inBest": r["in_best"] if r else None,
+            # own-curve "usual" score at this constant; a hint where no community stats exist
+            "expectedAchievement": (round(ctx.model.expected(const, c["difficulty"]), 2)
+                                    if ctx and const is not None else None),
+            "ladder": ladder,
+        })
+    return {"songs": [songs[i] for i in song_ids if i in songs]}
 
 
 # ---- underperforming charts ---------------------------------------------------------
