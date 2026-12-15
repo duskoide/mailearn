@@ -1,0 +1,24 @@
+{
+ "source": "maimaidx.jp",
+ "exportedAt": "2026-12-15T00:00:00.000Z",
+ "collectorVersion": 1,
+ "plays": [
+  {
+   "track": 4, "playedAt": "2026-12-14T23:42:00+09:00", "difficulty": "diff_expert",
+   "title": "エンドマークに希望と涙を添えて", "level": "12+", "chartType": "music_standard",
+   "jacketHash": null, "key": "2026-12-14T23:42:00+09:00|4|エンドマークに希望と涙を添えて|music_standard|diff_expert",
+   "achievement": 100.2905, "dxScore": 1863, "dxScoreMax": 2106,
+   "comboFlag": "fc_dummy", "syncFlag": "sync", "achievementNewRecord": true, "dxScoreNewRecord": true,
+   "fast": 65, "late": 154, "maxCombo": 401, "totalCombo": 702, "maxSync": 657, "totalSync": 1807,
+   "rating": 13435, "ratingDelta": 1, "place": null,
+   "judgments": {
+    "tap":   {"critical": 378, "perfect": 185, "great": 7, "good": 5, "miss": 2},
+    "hold":  {"critical": 50,  "perfect": 21,  "great": 1, "good": 0, "miss": 0},
+    "slide": {"critical": 49,  "perfect": 0,   "great": 0, "good": 0, "miss": 0},
+    "touch": null,
+    "break": {"critical": 4,   "perfect": 0,   "great": 0, "good": 0, "miss": 0}
+   }
+  }
+ ],
+ "failures": []
+}
