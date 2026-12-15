@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS records (
     PRIMARY KEY (player_id, region, chart_id)
 );
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+-- maishift aggregate statistics: how players in one rating band scored on each chart (no player data)
+CREATE TABLE IF NOT EXISTS chart_stats (
+    region TEXT NOT NULL, band_from INTEGER NOT NULL, band_to INTEGER NOT NULL, chart_id INTEGER NOT NULL,
+    players INTEGER NOT NULL, suppressed INTEGER NOT NULL, counts TEXT NOT NULL, fetched_at REAL NOT NULL,
+    PRIMARY KEY (region, band_from, chart_id)
+);
 CREATE VIEW IF NOT EXISTS plays_charted AS
 SELECT p.*, c.chart_id, c.internal_level, c.internal_level_source, c.version
 FROM plays p

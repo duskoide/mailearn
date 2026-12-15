@@ -12,7 +12,7 @@
 			id: 'rating',
 			label: 'Rating',
 			heading: 'Raise your rating',
-			intro: 'Ranks you can realistically reach: your usual score gets there, or it’s close to your own best on that chart. Gains are per chart; they don’t add up.'
+			intro: 'Best bets first: the rating each rank adds, weighed by your chance of reaching it. Chances come from how players around your rating do on each chart, adjusted by your own scores. Gains are per chart; they don’t add up.'
 		},
 		{
 			id: 'weak',
@@ -36,7 +36,7 @@
 
 	let tab = $state<Tab>('rating');
 	let diff = $state('all');
-	let sort = $state<'gain' | 'closest'>('gain');
+	let sort = $state<'best' | 'gain' | 'likely'>('best');
 	let selected = $state<string | null>(null);
 	let openCards = $state<Record<string, boolean>>({});
 
@@ -45,10 +45,14 @@
 	const range = $derived(barRange(all));
 	const shown = $derived.by(() => {
 		const rows = all.filter((r) => diff === 'all' || r.difficulty === diff);
-		// server order is most rating first; "closest" puts the easiest steps first
-		return tab === 'rating' && sort === 'closest'
-			? [...rows].sort((a, b) => (a.effort ?? 9) - (b.effort ?? 9) || Number(b.headline.slice(1)) - Number(a.headline.slice(1)))
-			: rows;
+		// server order is chance x gain; the other sorts reorder it
+		if (tab !== 'rating' || sort === 'best') return rows;
+		const likely = (r: RecRow) => r.chance ?? 1 - Math.min(r.effort ?? 1, 1);
+		return [...rows].sort((a, b) =>
+			sort === 'gain'
+				? (b.gain ?? 0) - (a.gain ?? 0) || likely(b) - likely(a)
+				: likely(b) - likely(a) || (b.gain ?? 0) - (a.gain ?? 0)
+		);
 	});
 	const groups = $derived.by(() => {
 		const g: { title: string; rows: RecRow[] }[] =
@@ -94,8 +98,9 @@
 		<div class="filters">
 			{#if tab === 'rating'}
 				<div class="chips" role="group" aria-label="Sort">
+					<button class="chip" aria-pressed={sort === 'best'} onclick={() => (sort = 'best')}>Best bets</button>
 					<button class="chip" aria-pressed={sort === 'gain'} onclick={() => (sort = 'gain')}>Most rating</button>
-					<button class="chip" aria-pressed={sort === 'closest'} onclick={() => (sort = 'closest')}>Closest</button>
+					<button class="chip" aria-pressed={sort === 'likely'} onclick={() => (sort = 'likely')}>Likeliest</button>
 				</div>
 			{/if}
 			<div class="chips" role="group" aria-label="Difficulty">

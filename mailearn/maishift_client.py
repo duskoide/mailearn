@@ -201,6 +201,11 @@ class Maishift:
         con.execute("COMMIT")
         return {"updated": True, "syncedAt": data.get("syncedAt"), "records": len(data["records"])}
 
+    def level_charts(self, region: str, internal_level: int, band: tuple[int, int]) -> dict:
+        """Aggregate rank counts of one rating band on every chart of one constant (x10). 15 units."""
+        return self._send("GET", "/api/v1/stats/level-charts", params={
+            "region": region, "internalLevel": internal_level, "rating": f"{band[0]}-{band[1]}"})
+
     def sync_charts(self, con: sqlite3.Connection, region: str) -> int:
         """Store every chart of a region (10 units). Run at most daily per region."""
         import re

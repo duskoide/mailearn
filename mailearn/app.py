@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
-from . import analytics, db, housekeeping, recommend
+from . import analytics, community, db, housekeeping, recommend
 from .config import DXNET_ORIGINS, Settings
 from .ingest import latest_key, parse_upload, store_plays
 from .maishift_client import Maishift, MaishiftError, ReloginRequired, pkce_pair
@@ -78,6 +78,12 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
                     print(f"housekeeping: {checked}, purged {purged} disconnected player(s)")
             except Exception as e:
                 print(f"housekeeping failed: {e}")
+            try:
+                for region, band in community.bands_needed(con):
+                    n = community.sync_band(con, ms, region, band, sleep=stop.wait)
+                    print(f"community stats: {region} {band[0]}-{band[1]}, {n} charts")
+            except Exception as e:  # recommendations fall back to the own-curve rules
+                print(f"community stats failed: {e}")
             finally:
                 con.close()
             stop.wait(3600)

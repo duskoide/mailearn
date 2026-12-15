@@ -49,6 +49,7 @@
 							<DiffBadge code={row.difficulty} />
 							<span class="num">{constant(row.constant)}</span>
 							{#if row.group === 'unplayed'}<span class="muted">not played</span>{/if}
+							{#if row.chance != null}<span class="muted num">{Math.round(row.chance * 100)}% chance</span>{/if}
 						</span>
 					</span>
 					<span class="num r">{f(row.best)}</span>
