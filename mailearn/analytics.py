@@ -91,7 +91,9 @@ def recent_plays(con: sqlite3.Connection, player_id: str, limit: int = 50) -> li
     for r in rows:
         d = dict(r)
         d["loss"] = {t: d.pop(f"loss_{t}") for t in NOTE_TYPES}
-        d["checksPassed"] = 0 not in (d.pop("check_dx_score"), d.pop("check_note_count"), d.pop("check_break_range"))
+        checks = (d.pop("check_dx_score"), d.pop("check_note_count"), d.pop("check_break_range"))
+        # None = nothing could be checked (e.g. no judgment table); False = a check failed.
+        d["checksPassed"] = None if all(c is None for c in checks) else 0 not in checks
         out.append(d)
     return out
 
@@ -175,12 +177,13 @@ def repeats(con: sqlite3.Connection, player_id: str, min_plays: int = 2) -> list
         a = c["attempts"]
         first, last = a[0], a[-1]
         c["plays"] = len(a)
-        c["best"] = max(x["achievement"] or 0 for x in a)
-        c["achievementChange"] = (last["achievement"] or 0) - (first["achievement"] or 0)
+        c["best"] = max((x["achievement"] for x in a if x["achievement"] is not None), default=None)
+        scored = [x for x in a if x["achievement"] is not None]
+        c["achievementChange"] = (scored[-1]["achievement"] - scored[0]["achievement"]) if len(scored) >= 2 else None
         c["errorRateChange"] = {
             t: (last["noteTypes"][t]["errorRate"] - first["noteTypes"][t]["errorRate"])
             if last["noteTypes"][t]["errorRate"] is not None and first["noteTypes"][t]["errorRate"] is not None
             else None for t in NOTE_TYPES}
         out.append(c)
-    out.sort(key=lambda c: (-c["plays"], -c["achievementChange"]))
+    out.sort(key=lambda c: (-c["plays"], -(c["achievementChange"] or 0)))
     return out
