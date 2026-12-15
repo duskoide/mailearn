@@ -2,7 +2,7 @@
 	import { api, errorText } from '#lib/api.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { ach, constant, when } from '#lib/format.ts';
-	import { chartTypeLabel, diff, levelValue } from '#lib/maimai.ts';
+	import { achClass, chartTypeLabel, diff, levelValue, rankOf, RANK_THRESHOLDS } from '#lib/maimai.ts';
 	import type { RecordRow } from '#lib/types.ts';
 	import DiffChip from '#lib/components/DiffChip.svelte';
 	import RefreshRecords from '#lib/components/RefreshRecords.svelte';
@@ -30,12 +30,7 @@
 	let cMin = $state<number | null>(null);
 	let cMax = $state<number | null>(null);
 
-	// Rank thresholds, highest first (matches the server's RANKS).
-	const RANKS: [number, string][] = [
-		[100.5, 'SSS+'], [100.0, 'SSS'], [99.5, 'SS+'], [99.0, 'SS'], [98.0, 'S+'], [97.0, 'S'],
-		[94.0, 'AAA'], [90.0, 'AA'], [80.0, 'A'], [0, 'below A']
-	];
-	const rankOf = (a: number | null) => (a == null ? null : RANKS.find(([t]) => a >= t)![1]);
+	const RANKS = RANK_THRESHOLDS;
 	const LAMPS = ['FC', 'FC+', 'AP', 'AP+'];
 	const BEST = [
 		{ id: '', label: 'All' },
@@ -267,8 +262,8 @@
 							<td class="r hide-sm">{r.level}</td>
 							<td class="r num">{constant(r.internal_level)}</td>
 							<td class="r num">
-								{ach(r.achievement)}
-								<span class="flag">{rankOf(r.achievement) ?? ''}{fmtFlag(r.combo) ? ` · ${fmtFlag(r.combo)}` : ''}</span>
+								<span class="ach {achClass(r.achievement)}">{ach(r.achievement)}</span>
+								<span class="flag"><span class="ach {achClass(r.achievement)}">{rankOf(r.achievement) ?? ''}</span>{fmtFlag(r.combo) ? ` · ${fmtFlag(r.combo)}` : ''}</span>
 							</td>
 							<td class="r num hide-sm">{r.rating ?? '–'}{r.rating_accurate === 0 ? '*' : ''}</td>
 							<td>{#if r.in_best}<span class="best">{r.in_best}</span>{/if}</td>

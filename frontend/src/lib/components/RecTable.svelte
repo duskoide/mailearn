@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { RecRow } from '#lib/recs.svelte.ts';
 	import { constant } from '#lib/format.ts';
+	import { achClass, rankClass } from '#lib/maimai.ts';
 	import Jacket from './Jacket.svelte';
 	import DiffBadge from './DiffBadge.svelte';
 	import ScoreBar from './ScoreBar.svelte';
@@ -34,7 +35,7 @@
 				<span class="lbl r">Best</span>
 				<span class="lbl r">Usual</span>
 				{#if ladder}
-					{#each RANKS as r (r)}<span class="lbl c">{r}</span>{/each}
+					{#each RANKS as r (r)}<span class="lbl c ach {rankClass(r)}">{r}</span>{/each}
 				{:else}
 					<span class="lbl">Best vs usual</span>
 					<span class="lbl r">Gap</span>
@@ -52,7 +53,7 @@
 							{#if row.chance != null}<span class="muted num">{Math.round(row.chance * 100)}% chance</span>{/if}
 						</span>
 					</span>
-					<span class="num r">{f(row.best)}</span>
+					<span class="num r ach {achClass(row.best)}">{f(row.best)}</span>
 					<span class="num r muted">{f(row.usual)}</span>
 					{#if ladder && row.ladder}
 						<RankLadder steps={row.ladder} target={row.targetRank} layout="row" />

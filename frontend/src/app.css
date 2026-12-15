@@ -38,6 +38,13 @@
 	--d-remaster: #00a888;
 	--fast: #338ced;
 	--late: #e76624;
+	/* rank colours, after maishift's rank badges; all >=5.5:1 on the dark surfaces */
+	--rk-s: #3b8fe6;
+	--rk-sp: #5fc0f5;
+	--rk-ss: #d99a1c;
+	--rk-ssp: #f5bf2e;
+	--rk-sss: #a274f5;
+	--rk-sssp: #ec5a97;
 	--seq: #338ced;
 
 	--radius: 16px;
@@ -231,3 +238,12 @@ input[type='text'] {
 	color: var(--ink);
 	border-color: #5a5a5a;
 }
+
+/* .rk-* sets --rk for components that tint borders/backgrounds, and colours text by default */
+.rk-s { --rk: var(--rk-s); }
+.rk-sp { --rk: var(--rk-sp); }
+.rk-ss { --rk: var(--rk-ss); }
+.rk-ssp { --rk: var(--rk-ssp); }
+.rk-sss { --rk: var(--rk-sss); }
+.rk-sssp { --rk: var(--rk-sssp); }
+.ach.rk-s, .ach.rk-sp, .ach.rk-ss, .ach.rk-ssp, .ach.rk-sss, .ach.rk-sssp { color: var(--rk); }
