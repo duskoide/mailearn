@@ -45,13 +45,8 @@
 <div class="shell">
 	<header class="top">
 		<a class="brand" href="/">
-			<svg width="18" height="18" viewBox="0 0 22 22" aria-hidden="true"
-				><circle cx="11" cy="11" r="9" fill="none" stroke="currentColor" stroke-width="2" /><circle
-					cx="11"
-					cy="11"
-					r="3.5"
-					fill="currentColor"
-				/></svg
+			<svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke-width="3" stroke-linecap="square" aria-hidden="true"
+				><path d="M5 25V7l8 10 8-10v18" stroke="currentColor" /><path d="M24 25h4" stroke="var(--good)" /></svg
 			>
 			mailearn
 		</a>
