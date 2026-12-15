@@ -97,16 +97,22 @@
 		</div>
 		<div class="filters">
 			{#if tab === 'rating'}
-				<div class="chips" role="group" aria-label="Sort">
-					<button class="chip" aria-pressed={sort === 'best'} onclick={() => (sort = 'best')}>Best bets</button>
-					<button class="chip" aria-pressed={sort === 'gain'} onclick={() => (sort = 'gain')}>Most rating</button>
-					<button class="chip" aria-pressed={sort === 'likely'} onclick={() => (sort = 'likely')}>Likeliest</button>
+				<div class="group" role="group" aria-labelledby="sort-lbl">
+					<span class="lbl" id="sort-lbl">Sort</span>
+					<div class="chips">
+						<button class="chip" aria-pressed={sort === 'best'} onclick={() => (sort = 'best')}>Best bets</button>
+						<button class="chip" aria-pressed={sort === 'gain'} onclick={() => (sort = 'gain')}>Most rating</button>
+						<button class="chip" aria-pressed={sort === 'likely'} onclick={() => (sort = 'likely')}>Likeliest</button>
+					</div>
 				</div>
 			{/if}
-			<div class="chips" role="group" aria-label="Difficulty">
-				{#each DIFFS as d (d.id)}
-					<button class="chip" aria-pressed={diff === d.id} onclick={() => (diff = d.id)}>{d.label}</button>
-				{/each}
+			<div class="group" role="group" aria-labelledby="diff-lbl">
+				<span class="lbl" id="diff-lbl">Difficulty</span>
+				<div class="chips">
+					{#each DIFFS as d (d.id)}
+						<button class="chip" aria-pressed={diff === d.id} onclick={() => (diff = d.id)}>{d.label}</button>
+					{/each}
+				</div>
 			</div>
 		</div>
 	</div>
@@ -223,7 +229,12 @@
 	.filters {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px 14px;
+		gap: 12px 20px;
+	}
+	.group {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
 	}
 	.empty {
 		padding: 20px;
