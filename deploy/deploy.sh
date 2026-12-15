@@ -31,8 +31,11 @@ tar -C "$stage" -cz . | ssh "$HOST" "$RUN bash -c '
 set -euo pipefail
 mkdir -p $DEST/data
 cd $DEST
-# Replace code, keep .env and data/.
-rm -rf mailearn deploy frontend/build
+# Replace code, keep .env and data/. Empty frontend/build in place rather than deleting it: caddy
+# bind-mounts that directory, and a running container keeps serving a deleted one (empty: 404s).
+rm -rf mailearn deploy
+mkdir -p frontend/build
+find frontend/build -mindepth 1 -delete
 tar -xz --no-same-owner -C $DEST
 install -m 644 deploy/cron.d/mailearn-backup /etc/cron.d/mailearn-backup
 mkdir -p frontend/build
@@ -43,6 +46,7 @@ for i in \$(seq 1 30); do
   sleep 1
 done
 docker compose exec -T caddy wget -qO- http://localhost/healthz && echo
+docker compose exec -T caddy wget -qO /dev/null http://localhost/ || { echo \"frontend not served\"; exit 1; }
 docker compose ps --format \"{{.Service}}: {{.Status}}\"
 echo deployed \$(cat REVISION)
 '"
