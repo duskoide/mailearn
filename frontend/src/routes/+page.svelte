@@ -12,7 +12,7 @@
 			id: 'rating',
 			label: 'Rating',
 			heading: 'Raise your rating',
-			intro: 'Charts where the next rank adds the most rating. Gains are per chart; they don’t add up.'
+			intro: 'Ranks you can realistically reach: your usual score gets there, or it’s close to your own best on that chart. Gains are per chart; they don’t add up.'
 		},
 		{
 			id: 'weak',
@@ -36,13 +36,20 @@
 
 	let tab = $state<Tab>('rating');
 	let diff = $state('all');
+	let sort = $state<'gain' | 'closest'>('gain');
 	let selected = $state<string | null>(null);
 	let openCards = $state<Record<string, boolean>>({});
 
 	const info = $derived(TABS.find((t) => t.id === tab)!);
 	const all = $derived(recs.rows(tab));
 	const range = $derived(barRange(all));
-	const shown = $derived(all.filter((r) => diff === 'all' || r.difficulty === diff));
+	const shown = $derived.by(() => {
+		const rows = all.filter((r) => diff === 'all' || r.difficulty === diff);
+		// server order is most rating first; "closest" puts the easiest steps first
+		return tab === 'rating' && sort === 'closest'
+			? [...rows].sort((a, b) => (a.effort ?? 9) - (b.effort ?? 9) || Number(b.headline.slice(1)) - Number(a.headline.slice(1)))
+			: rows;
+	});
 	const groups = $derived.by(() => {
 		const g: { title: string; rows: RecRow[] }[] =
 			tab === 'rating'
@@ -84,10 +91,18 @@
 			<h1>{info.heading}</h1>
 			<p class="muted">{info.intro}</p>
 		</div>
-		<div class="chips" role="group" aria-label="Difficulty">
-			{#each DIFFS as d (d.id)}
-				<button class="chip" aria-pressed={diff === d.id} onclick={() => (diff = d.id)}>{d.label}</button>
-			{/each}
+		<div class="filters">
+			{#if tab === 'rating'}
+				<div class="chips" role="group" aria-label="Sort">
+					<button class="chip" aria-pressed={sort === 'gain'} onclick={() => (sort = 'gain')}>Most rating</button>
+					<button class="chip" aria-pressed={sort === 'closest'} onclick={() => (sort = 'closest')}>Closest</button>
+				</div>
+			{/if}
+			<div class="chips" role="group" aria-label="Difficulty">
+				{#each DIFFS as d (d.id)}
+					<button class="chip" aria-pressed={diff === d.id} onclick={() => (diff = d.id)}>{d.label}</button>
+				{/each}
+			</div>
 		</div>
 	</div>
 
@@ -199,6 +214,11 @@
 		margin: 0;
 		font-size: 0.85rem;
 		max-width: 36rem;
+	}
+	.filters {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 14px;
 	}
 	.chips {
 		display: flex;
