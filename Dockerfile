@@ -10,4 +10,4 @@ ENV DB_PATH=/data/app.db PYTHONUNBUFFERED=1
 VOLUME /data
 EXPOSE 8000
 # One worker: token-refresh locks and the chart-sync job are in-process.
-CMD ["uv", "run", "--no-sync", "uvicorn", "mailearn.app:app", "--host", "::", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["uv", "run", "--no-sync", "uvicorn", "mailearn.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
