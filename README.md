@@ -66,3 +66,7 @@ P(player reaches rank t on chart c) = sigmoid(skill + difficulty adjustment − 
 | `frontend/` | SvelteKit site: recommendations, stats, plays, records, bookmarklet, account |
 | `tests/` | pytest suite |
 
+
+## License
+
+The code is MIT-licensed; see [LICENSE](LICENSE). maimai DX and its jackets belong to SEGA, and maishift data is used under maishift's Developer Terms; neither is covered by this license.
