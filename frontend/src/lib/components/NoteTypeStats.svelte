@@ -8,6 +8,9 @@
 	let group = $state<Group>('level');
 	let metric = $state<Metric>('errorRate');
 	let rows = $state<NoteTypeRow[] | null>(null);
+	// The grouping `rows` was fetched with. While a new grouping loads, the old rows stay on screen
+	// and must be keyed and labelled by their own grouping (mixing them crashed the page).
+	let shown = $state<Group>('level');
 	let error = $state<string | null>(null);
 	let loading = $state(false);
 	let picked = $state<string | null>(null);
@@ -21,6 +24,7 @@
 			.then((r) => {
 				if (cancelled) return;
 				rows = sortRows(r, g);
+				shown = g;
 				picked = defaultKey(compareKeys(r, g));
 			})
 			.catch((e) => !cancelled && (error = errorText(e)))
@@ -28,9 +32,9 @@
 		return () => (cancelled = true);
 	});
 
-	const keys = $derived(rows && group !== 'difficulty' ? compareKeys(rows, group) : []);
+	const keys = $derived(rows && shown !== 'difficulty' ? compareKeys(rows, shown) : []);
 	const compareRows = $derived(
-		rows ? (group === 'difficulty' ? rows : rows.filter((r) => rowKey(r, group) === picked)) : []
+		rows ? (shown === 'difficulty' ? rows : rows.filter((r) => rowKey(r, shown) === picked)) : []
 	);
 	const note = $derived(insight(compareRows, metric));
 	const groups: [Group, string][] = [
@@ -67,9 +71,9 @@
 			<div class="compare">
 				<div class="compare-head">
 					<h3>
-						{group === 'difficulty' ? 'EXPERT vs MASTER, all plays' : 'EXPERT vs MASTER at the same ' + (group === 'level' ? 'level' : 'constant')}
+						{shown === 'difficulty' ? 'EXPERT vs MASTER, all plays' : 'EXPERT vs MASTER at the same ' + (shown === 'level' ? 'level' : 'constant')}
 					</h3>
-					{#if group !== 'difficulty'}
+					{#if shown !== 'difficulty'}
 						<label>
 							<span class="sr-only">Compare at</span>
 							<select bind:value={picked}>
@@ -95,7 +99,7 @@
 			</div>
 
 			<h3 class="table-title">All groups</h3>
-			<NoteTypeTable {rows} {group} {metric} highlight={group === 'difficulty' ? null : picked} />
+			<NoteTypeTable {rows} group={shown} {metric} highlight={shown === 'difficulty' ? null : picked} />
 		</div>
 	{/if}
 </section>
