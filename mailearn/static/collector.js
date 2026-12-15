@@ -1,11 +1,26 @@
-// mailearn collector — run on maimai DX NET (maimaidx.jp or maimaidx-eng.com) while logged in.
-// Fetches the recent playlog, opens each play's detail page, and downloads everything
-// (including the note-type × judgment table and fast/late) as a JSON file.
-// Only plays newer than the last export are fetched (tracked in localStorage).
+// mailearn collector — loaded by the personal bookmarklet on maimai DX NET
+// (maimaidx.jp or maimaidx-eng.com) while logged in. The bookmarklet sets
+// window.__MAILEARN = { endpoint, token }.
+// Asks the server for the newest play it already has, fetches only newer plays
+// (each detail page: note-type × judgment table, fast/late, ...), and uploads them.
 (async () => {
   const BASE = "/maimai-mobile";
   const DELAY_MS = 600; // be gentle with SEGA's servers
-  const LS_KEY = "mailearn:lastPlayKey";
+  const cfg = window.__MAILEARN;
+  if (!cfg?.endpoint || !cfg?.token) {
+    alert("mailearn: bookmarklet is missing its settings; copy it again from the mailearn site.");
+    return;
+  }
+  const api = async (path, init = {}) => {
+    const res = await fetch(cfg.endpoint + path, {
+      ...init,
+      credentials: "omit",
+      headers: { Authorization: "Bearer " + cfg.token, "Content-Type": "application/json" },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`mailearn server ${res.status}: ${body.detail ?? body.error ?? ""}`);
+    return body;
+  };
   const NOTE_ROWS = ["tap", "hold", "slide", "touch", "break"];
   const JUDGE_COLS = ["critical", "perfect", "great", "good", "miss"];
 
@@ -89,16 +104,16 @@
 
   const keyOf = (e) => `${e.playedAt}|${e.track}|${e.title}|${e.chartType}|${e.difficulty}`;
   entries.forEach((e) => (e.key = keyOf(e)));
-  // Newest first on DX NET; stop at the last play we already exported.
-  const lastKey = localStorage.getItem(LS_KEY);
+  // Newest first on DX NET; stop at the newest play the server already has.
+  const { lastKey } = await api("/api/plays/cursor");
   const cut = lastKey ? entries.findIndex((e) => e.key === lastKey) : -1;
   const todo = cut >= 0 ? entries.slice(0, cut) : entries;
   if (!todo.length) {
-    alert("mailearn: no new plays since last export.");
+    alert("mailearn: no new plays since your last upload.");
     return;
   }
   if (cut < 0 && lastKey) {
-    console.warn("mailearn: last exported play not in list — some plays may have been lost (DX NET keeps only recent plays).");
+    console.warn("mailearn: last uploaded play is no longer on DX NET — plays in between were lost (DX NET keeps only the latest 50).");
   }
 
   // ---- detail pages -----------------------------------------------------
@@ -166,23 +181,20 @@
     await sleep(DELAY_MS);
   }
 
-  const out = {
-    source: location.host,
-    exportedAt: new Date().toISOString(),
-    collectorVersion: 1,
-    plays,
-    failures,
-  };
-  const blob = new Blob([JSON.stringify(out, null, 1)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `mailearn-plays-${out.exportedAt.replace(/[:.]/g, "-")}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  // Only advance the cursor when every new play was captured, so failed ones are retried next run.
-  // (The importer de-duplicates, so re-exporting a play is harmless.)
-  if (!failures.length && plays.length) localStorage.setItem(LS_KEY, plays[0].key);
-  alert(`mailearn: exported ${plays.length} play(s)` + (failures.length ? `, ${failures.length} failed (see file)` : ""));
-})().catch((err) => alert("mailearn error: " + err));
+  // The server's cursor is its newest play, so no failed play may end up older than it:
+  // upload only plays older than the OLDEST failure; the rest are re-fetched next run.
+  const idxOf = (k) => todo.findIndex((e) => e.key === k);
+  const cutoff = failures.length ? Math.max(...failures.map((f) => idxOf(f.key))) : -1;
+  const safe = cutoff >= 0 ? plays.filter((p) => idxOf(p.key) > cutoff) : plays;
+  const result = await api("/api/plays", {
+    method: "POST",
+    body: JSON.stringify({ source: location.host, collectorVersion: 2, plays: safe, failures }),
+  });
+  alert(
+    `mailearn: uploaded ${result.imported} new play(s)` +
+      (result.duplicates ? `, ${result.duplicates} already stored` : "") +
+      (failures.length ? `, ${failures.length} could not be read (will retry next time)` : "") +
+      (result.rejected?.length ? `, ${result.rejected.length} rejected by the server` : "") +
+      (result.failedChecks ? `. ${result.failedChecks} failed consistency checks` : ""),
+  );
+})().catch((err) => alert("mailearn error: " + err.message));
