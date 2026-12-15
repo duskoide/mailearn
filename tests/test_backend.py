@@ -212,3 +212,52 @@ def test_avg_achievement_not_weighted_by_judgment_rows(env):
     TestClient(app).post("/api/plays", headers={"Authorization": f"Bearer {tok}"}, content=json.dumps(data))
     row = c.get("/api/me/stats/note-types").json()[0]
     assert row["plays"] == 2 and row["avgAchievement"] == pytest.approx((100.2905 + 99.0) / 2)
+
+
+def test_backup_keeps_n(tmp_path):
+    from mailearn.cli import backup
+    path = tmp_path / "x.db"
+    db.init(path)
+    for i in range(4):
+        backup(path, tmp_path / "bk", keep=2)
+        time.sleep(1.05)  # names are second-resolution
+    snaps = sorted((tmp_path / "bk").glob("app-*.db"))
+    assert len(snaps) == 2
+    con = db.connect(snaps[-1])
+    assert con.execute("SELECT COUNT(*) FROM charts").fetchone()[0] == 0
+
+
+def _upload(app, tok, plays):
+    data = json.loads(FIXTURE.read_text())
+    data["plays"] = plays
+    return TestClient(app).post("/api/plays", headers={"Authorization": f"Bearer {tok}"}, content=json.dumps(data))
+
+
+def test_trends_and_repeats(env):
+    s, fake, ms, app = env
+    c = login(app, fake, "A")
+    tok = upload_token(c)
+    base = json.loads(FIXTURE.read_text())["plays"][0]
+    con = db.connect(s.db_path)
+    con.execute("INSERT INTO charts (region, chart_id, chart_type, difficulty, internal_level, jacket_hash, version)"
+                " VALUES ('jp', 7, 'music_standard', 'diff_expert', 12.8, 'jk', 20)")
+    p1 = dict(base, jacketHash="jk", playedAt="2026-12-07T20:00:00+09:00")  # Monday
+    p2 = dict(base, jacketHash="jk", playedAt="2026-12-14T23:42:00+09:00", achievement=100.4,
+              judgments={**base["judgments"], "tap": {"critical": 400, "perfect": 177, "great": 0, "good": 0, "miss": 0}})
+    _upload(app, tok, [p1, p2])
+    t = c.get("/api/me/stats/trends").json()
+    assert [w["weekStart"] for w in t] == ["2026-12-07", "2026-12-14"]
+    assert t[0]["noteTypes"]["tap"]["notes"] == 577 and t[1]["noteTypes"]["tap"]["errorRate"] == 0
+    r = c.get("/api/me/stats/repeats").json()
+    assert len(r) == 1 and r[0]["plays"] == 2 and r[0]["chartId"] == 7
+    assert r[0]["errorRateChange"]["tap"] == pytest.approx(-14 / 577)
+    assert c.get("/api/me/stats/trends?difficulty=diff_master").json() == []
+
+
+def test_upload_rate_limited(env):
+    _, fake, _, app = env
+    c = login(app, fake, "A")
+    tok = upload_token(c)
+    bot = TestClient(app)
+    codes = [bot.get("/api/plays/cursor", headers={"Authorization": f"Bearer {tok}"}).status_code for _ in range(32)]
+    assert codes[:30] == [200] * 30 and codes[30:] == [429, 429]

@@ -29,6 +29,27 @@ NOTICE = ("mailearn is an unofficial fan project. Not affiliated with SEGA. "
           "Player data and chart constants via maishift (maimai.shiftpsh.com).")
 
 
+class RateLimiter:
+    """In-memory sliding window (single worker process)."""
+
+    def __init__(self):
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, limit: int, window: float) -> bool:
+        now = time.time()
+        with self._lock:
+            hits = [t for t in self._hits.get(key, []) if now - t < window]
+            if len(hits) >= limit:
+                self._hits[key] = hits
+                return False
+            hits.append(now)
+            self._hits[key] = hits
+            if len(self._hits) > 10000:  # drop idle keys
+                self._hits = {k: v for k, v in self._hits.items() if v and now - v[-1] < window}
+            return True
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -84,11 +105,16 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
                 return row[0]
         raise HTTPException(401, "not logged in")
 
+    limiter = RateLimiter()
+
     def upload_player(request: Request, con: sqlite3.Connection = Depends(get_db)) -> str:
         auth = request.headers.get("Authorization", "")
         if auth.startswith("Bearer "):
-            row = con.execute("SELECT player_id FROM players WHERE upload_token_hash=?",
-                              (_hash(auth[7:]),)).fetchone()
+            h = _hash(auth[7:])
+            # Per token, per endpoint: a normal run is 1 cursor call + 1 upload.
+            if not limiter.allow(f"{request.url.path}:{h}", limit=30, window=3600):
+                raise HTTPException(429, "too many uploads; try again later", headers={"Retry-After": "600"})
+            row = con.execute("SELECT player_id FROM players WHERE upload_token_hash=?", (h,)).fetchone()
             if row:
                 return row[0]
         raise HTTPException(401, "invalid upload token")
@@ -242,6 +268,18 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
     @app.get("/api/me/records")
     def my_records(pid: str = Depends(current_player), con: sqlite3.Connection = Depends(get_db)):
         return analytics.records(con, pid)
+
+    @app.get("/api/me/stats/trends")
+    def stats_trends(difficulty: str | None = Query(None, max_length=40),
+                     min_const: float | None = Query(None, alias="minConst", ge=1, le=15),
+                     max_const: float | None = Query(None, alias="maxConst", ge=1, le=15),
+                     pid: str = Depends(current_player), con: sqlite3.Connection = Depends(get_db)):
+        return analytics.trends(con, pid, difficulty, min_const, max_const)
+
+    @app.get("/api/me/stats/repeats")
+    def stats_repeats(min_plays: int = Query(2, alias="minPlays", ge=2, le=50),
+                      pid: str = Depends(current_player), con: sqlite3.Connection = Depends(get_db)):
+        return analytics.repeats(con, pid, min_plays)
 
     @app.get("/api/me/recommendations/rating")
     def rec_rating(limit: int = Query(20, ge=1, le=100), pid: str = Depends(current_player),

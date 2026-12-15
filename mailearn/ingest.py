@@ -44,7 +44,7 @@ class Play(BaseModel):
     totalSync: int | None = Field(default=None, ge=0, le=100000)
     rating: int | None = Field(default=None, ge=0, le=40000)
     ratingDelta: int | None = Field(default=None, ge=-40000, le=40000)
-    place: str | None = Short
+    place: str | None = Short  # accepted from old collectors but never stored
     judgments: dict[Literal["tap", "hold", "slide", "touch", "break"], JudgmentRow | None] = {}
 
 
@@ -86,7 +86,7 @@ def store_plays(con: sqlite3.Connection, player_id: str, up: Upload) -> dict:
                 (player_id, key, up.source, region, p.playedAt, p.track, p.title, p.chartType, p.difficulty,
                  p.level, p.jacketHash, p.achievement, p.dxScore, p.dxScoreMax, p.comboFlag, p.syncFlag,
                  int(p.achievementNewRecord), int(p.dxScoreNewRecord), p.fast, p.late, p.maxCombo,
-                 p.totalCombo, p.maxSync, p.totalSync, p.rating, p.ratingDelta, p.place),
+                 p.totalCombo, p.maxSync, p.totalSync, p.rating, p.ratingDelta, None),
             )
             judg = {t: (row.model_dump() if row else None) for t, row in p.judgments.items()}
             for t, row in judg.items():
