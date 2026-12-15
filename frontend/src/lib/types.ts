@@ -120,6 +120,15 @@ export interface Pool {
 	floor: number;
 }
 
+/** Rating gain at one rank (S..SSS+), ascending. Reached ranks gain 0. */
+export interface LadderStep {
+	rank: string;
+	achievement: number;
+	rating: number;
+	reached: boolean;
+	gain: number;
+}
+
 export interface RatingItem {
 	chartId: number;
 	title: string | null;
@@ -140,6 +149,7 @@ export interface RatingItem {
 	ratingNow: number | null;
 	ratingAtTarget: number;
 	gain: number;
+	ladder: LadderStep[];
 }
 
 export interface RatingRecs {
@@ -169,6 +179,8 @@ export interface UnderItem {
 	residual: number;
 	inBest: 'new' | 'old' | null;
 	diagnosis: { plays: number; weakest: NoteType | null; noteTypes: Partial<Record<NoteType, DiagNote>> } | null;
+	/** only on `neglected` items */
+	ladder?: LadderStep[] | null;
 }
 
 export interface UnderRecs {

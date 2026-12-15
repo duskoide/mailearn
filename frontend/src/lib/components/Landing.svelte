@@ -7,15 +7,17 @@
 		<h1>Please log in again</h1>
 		<p>Your maishift authorization has expired or was revoked. Log in again to keep using mailearn.</p>
 	{:else}
-		<h1>See which notes cost you achievement</h1>
+		<h1>Know which chart to play next</h1>
 		<p>
-			mailearn reads the per-note judgement tables of your recent maimai DX plays and shows where your
-			achievement goes: taps, holds, slides, touches or breaks, and how that changes from EXPERT to
-			MASTER at the same level.
+			mailearn looks at your maimai DX best scores and tells you which charts would raise your rating most, how much
+			each rank (S to SSS+) would be worth, and which charts you score well below your usual level.
 		</p>
 		<ol>
 			<li>Log in with your maishift account (that's where your records and chart constants come from).</li>
-			<li>Add the personal bookmarklet and run it on maimai DX NET after each session to upload your last 50 plays.</li>
+			<li>
+				Optional: add the personal bookmarklet and run it on maimai DX NET after each session. It uploads your last 50
+				plays, so mailearn can also show which notes (taps, slides, breaks…) cost you on a chart.
+			</li>
 		</ol>
 	{/if}
 	<!-- Full navigation: /auth/login is a backend redirect, not an SPA route. -->

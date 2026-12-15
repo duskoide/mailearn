@@ -1,12 +1,6 @@
-/** Tracks the OS colour scheme so canvas-free SVG charts can re-read their CSS colour tokens. */
+/** The site has one (dark) theme; charts read their colours from CSS tokens. */
 class Theme {
-	dark = $state(false);
-	constructor() {
-		if (typeof window === 'undefined') return;
-		const mq = window.matchMedia('(prefers-color-scheme: dark)');
-		this.dark = mq.matches;
-		mq.addEventListener('change', (e) => (this.dark = e.matches));
-	}
+	dark = $state(true);
 }
 export const theme = new Theme();
 

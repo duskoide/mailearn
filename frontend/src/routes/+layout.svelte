@@ -6,6 +6,8 @@
 	import { session } from '#lib/session.svelte.ts';
 	import Landing from '#lib/components/Landing.svelte';
 	import Footer from '#lib/components/Footer.svelte';
+	import { recs } from '#lib/recs.svelte.ts';
+	import { num } from '#lib/format.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -15,8 +17,20 @@
 		session.loadMeta();
 	});
 
+	// On phones the nav row scrolls sideways: keep the current page's link visible.
+	$effect(() => {
+		void page.url.pathname;
+		document.querySelector('nav a[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	});
+
+	// Rating total in the header comes from the recommendation data; load it once per session.
+	$effect(() => {
+		if (session.status === 'ready' && recs.status === 'idle') recs.load();
+	});
+
 	const links = [
-		{ href: '/', label: 'Dashboard' },
+		{ href: '/', label: 'Recommendations' },
+		{ href: '/stats', label: 'Stats' },
 		{ href: '/plays', label: 'Plays' },
 		{ href: '/records', label: 'Records' },
 		{ href: '/bookmarklet', label: 'Bookmarklet' },
@@ -30,8 +44,21 @@
 
 <div class="shell">
 	<header class="top">
-		<a class="brand" href="/">mailearn</a>
+		<a class="brand" href="/">
+			<svg width="18" height="18" viewBox="0 0 22 22" aria-hidden="true"
+				><circle cx="11" cy="11" r="9" fill="none" stroke="currentColor" stroke-width="2" /><circle
+					cx="11"
+					cy="11"
+					r="3.5"
+					fill="currentColor"
+				/></svg
+			>
+			mailearn
+		</a>
 		{#if session.status === 'ready'}
+			{#if recs.total != null}
+				<span class="rating"><span class="lbl">Rating</span> <span class="num">{num(recs.total)}</span></span>
+			{/if}
 			<nav aria-label="Main">
 				{#each links as l (l.href)}
 					<a href={l.href} aria-current={page.url.pathname === l.href ? 'page' : undefined}>{l.label}</a>
@@ -72,7 +99,7 @@
 <style>
 	.shell {
 		width: 100%;
-		max-width: 1100px;
+		max-width: 1240px;
 		margin: 0 auto;
 		padding: 0 16px;
 		min-height: 100vh;
@@ -83,35 +110,58 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.25rem 1.25rem;
-		padding: 0.9rem 0 0.6rem;
+		gap: 0.5rem 1.5rem;
+		padding: 14px 0 12px;
+		margin-bottom: 16px;
+		border-bottom: 1px solid #1a1a1a;
 	}
 	.brand {
-		font-weight: 800;
-		font-size: 1.15rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		font-weight: 700;
+		font-size: 1.05rem;
 		color: var(--ink);
 		text-decoration: none;
-		letter-spacing: -0.01em;
+	}
+	.rating {
+		order: 3;
+		margin-left: auto;
+		display: inline-flex;
+		align-items: baseline;
+		gap: 6px;
+	}
+	.rating .num {
+		font-size: 1.05rem;
+		font-weight: 600;
 	}
 	nav {
+		order: 4;
 		display: flex;
-		min-width: 0;
-		gap: 0.15rem;
-		flex-wrap: wrap;
-		max-width: 100%;
+		gap: 2px;
+		width: 100%;
+		overflow-x: auto;
+		scrollbar-width: none;
 	}
 	nav a {
-		padding: 0.4rem 0.55rem;
-		border-radius: 6px;
+		padding: 8px 12px;
+		border-radius: 9px;
 		color: var(--ink-2);
 		text-decoration: none;
 		white-space: nowrap;
-		font-size: 0.92rem;
+		font-size: 0.85rem;
+		font-weight: 500;
 	}
 	nav a[aria-current='page'] {
-		color: var(--ink);
-		background: var(--surface-2);
+		color: var(--accent-ink);
+		background: var(--ink);
 		font-weight: 600;
+	}
+	@media (min-width: 1000px) {
+		nav {
+			order: 2;
+			width: auto;
+		}
 	}
 	main {
 		flex: 1;
