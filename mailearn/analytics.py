@@ -102,3 +102,85 @@ def records(con: sqlite3.Connection, player_id: str) -> list[dict]:
                   combo, sync, dx_score, dx_score_max, rating, rating_accurate, in_best
            FROM records WHERE player_id = ? ORDER BY internal_level DESC, achievement DESC""",
         (player_id,)).fetchall()]
+
+
+def _rates(row: sqlite3.Row | dict) -> dict:
+    out = {}
+    for t in NOTE_TYPES:
+        n = row[f"{t}_n"] or 0
+        e = row[f"{t}_e"] or 0
+        out[t] = {"notes": n, "errorRate": e / n if n else None}
+    return out
+
+
+_PER_TYPE = ", ".join(
+    f"SUM(CASE WHEN j.note_type='{t}' THEN j.critical+j.perfect+j.great+j.good+j.miss END) AS {t}_n,"
+    f" SUM(CASE WHEN j.note_type='{t}' THEN j.great+j.good+j.miss END) AS {t}_e"
+    for t in NOTE_TYPES
+)
+
+
+def trends(con: sqlite3.Connection, player_id: str, difficulty: str | None = None,
+           min_const: float | None = None, max_const: float | None = None) -> list[dict]:
+    """Weekly (Monday-start, JST date) per-note-type error rates.
+
+    Average chart constant is included: a week of harder charts will look worse, so compare
+    weeks at similar constants (or filter with min/max constant and difficulty).
+    """
+    where, args = ["p.player_id = ?"], [player_id]
+    if difficulty:
+        where.append("p.difficulty = ?"); args.append(difficulty)
+    if min_const is not None:
+        where.append("p.internal_level >= ?"); args.append(min_const)
+    if max_const is not None:
+        where.append("p.internal_level <= ?"); args.append(max_const)
+    w = " AND ".join(where)
+    week = "date(substr(p.played_at, 1, 10), '-6 days', 'weekday 1')"
+    per_play = {r["week"]: r for r in con.execute(
+        f"""SELECT {week} AS week, COUNT(*) AS plays, AVG(p.achievement) AS ach, AVG(p.internal_level) AS c
+            FROM plays_charted p WHERE {w} GROUP BY week""", args).fetchall()}
+    out = []
+    for r in con.execute(
+        f"""SELECT {week} AS week, {_PER_TYPE}
+            FROM plays_charted p JOIN judgments j ON j.player_id = p.player_id AND j.play_key = p.key
+            WHERE {w} GROUP BY week ORDER BY week""", args).fetchall():
+        pp = per_play.get(r["week"])
+        out.append({"weekStart": r["week"], "plays": pp["plays"] if pp else 0,
+                    "avgAchievement": pp["ach"] if pp else None, "avgInternalLevel": pp["c"] if pp else None,
+                    "noteTypes": _rates(r)})
+    return out
+
+
+def repeats(con: sqlite3.Connection, player_id: str, min_plays: int = 2) -> list[dict]:
+    """Charts played more than once: every attempt in order, with first→latest changes."""
+    rows = con.execute(
+        f"""SELECT p.chart_id, p.key, p.played_at, p.title, p.chart_type, p.difficulty, p.level,
+                   p.internal_level, p.jacket_hash, p.achievement, p.fast, p.late, {_PER_TYPE}
+            FROM plays_charted p JOIN judgments j ON j.player_id = p.player_id AND j.play_key = p.key
+            WHERE p.player_id = ? AND p.chart_id IS NOT NULL
+              AND p.chart_id IN (SELECT chart_id FROM plays_charted WHERE player_id = ? AND chart_id IS NOT NULL
+                                 GROUP BY chart_id HAVING COUNT(*) >= ?)
+            GROUP BY p.key ORDER BY p.chart_id, p.played_at, p.track""",
+        (player_id, player_id, min_plays)).fetchall()
+    charts: dict[int, dict] = {}
+    for r in rows:
+        c = charts.setdefault(r["chart_id"], {
+            "chartId": r["chart_id"], "title": r["title"], "chartType": r["chart_type"],
+            "difficulty": r["difficulty"], "level": r["level"], "internalLevel": r["internal_level"],
+            "jacketHash": r["jacket_hash"], "attempts": []})
+        c["attempts"].append({"playedAt": r["played_at"], "achievement": r["achievement"],
+                              "fast": r["fast"], "late": r["late"], "noteTypes": _rates(r)})
+    out = []
+    for c in charts.values():
+        a = c["attempts"]
+        first, last = a[0], a[-1]
+        c["plays"] = len(a)
+        c["best"] = max(x["achievement"] or 0 for x in a)
+        c["achievementChange"] = (last["achievement"] or 0) - (first["achievement"] or 0)
+        c["errorRateChange"] = {
+            t: (last["noteTypes"][t]["errorRate"] - first["noteTypes"][t]["errorRate"])
+            if last["noteTypes"][t]["errorRate"] is not None and first["noteTypes"][t]["errorRate"] is not None
+            else None for t in NOTE_TYPES}
+        out.append(c)
+    out.sort(key=lambda c: (-c["plays"], -c["achievementChange"]))
+    return out

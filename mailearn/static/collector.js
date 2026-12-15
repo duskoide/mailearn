@@ -177,7 +177,7 @@
       totalSync,
       rating: num(/(\d[\d,]*)/.exec(ratingText)?.[1]),
       ratingDelta: num(/\(([+-]?\d+)\)/.exec(ratingText)?.[1]),
-      place: text(doc.querySelector("#placeName > span")) || null,
+      // Arcade name deliberately not collected (privacy; not needed for analysis).
       judgments,
     };
   };
