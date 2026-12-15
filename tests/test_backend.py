@@ -198,3 +198,17 @@ def test_bad_play_rejected_but_others_stored(env):
     r = TestClient(app).post("/api/plays", headers={"Authorization": f"Bearer {tok}"}, content=json.dumps(data))
     body = r.json()
     assert r.status_code == 200 and body["imported"] == 1 and body["rejected"][0]["key"] == "bad"
+
+
+def test_avg_achievement_not_weighted_by_judgment_rows(env):
+    _, fake, _, app = env
+    c = login(app, fake, "A")
+    tok = upload_token(c)
+    data = json.loads(FIXTURE.read_text())
+    dx = dict(data["plays"][0], track=1, achievement=99.0, chartType="music_dx",
+              judgments={**data["plays"][0]["judgments"],
+                         "touch": {"critical": 1, "perfect": 0, "great": 0, "good": 0, "miss": 0}})
+    data["plays"].append(dx)  # 5 judgment rows vs 4 for the STANDARD play
+    TestClient(app).post("/api/plays", headers={"Authorization": f"Bearer {tok}"}, content=json.dumps(data))
+    row = c.get("/api/me/stats/note-types").json()[0]
+    assert row["plays"] == 2 and row["avgAchievement"] == pytest.approx((100.2905 + 99.0) / 2)

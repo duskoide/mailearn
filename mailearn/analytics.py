@@ -30,15 +30,16 @@ def note_type_stats(con: sqlite3.Connection, player_id: str, group: str = "diffi
         for t in NOTE_TYPES
     )
     rows = con.execute(
-        f"""SELECT {sel}, COUNT(DISTINCT p.key) AS plays, AVG(p.achievement) AS avg_achievement, {per_type}
+        f"""SELECT {sel}, COUNT(DISTINCT p.key) AS plays, {per_type}
             FROM plays_charted p JOIN judgments j ON j.player_id = p.player_id AND j.play_key = p.key
             WHERE p.player_id = ? GROUP BY {", ".join(cols)} ORDER BY {", ".join(reversed(cols))}""",
         (player_id,),
     ).fetchall()
+    # One row per play here (judgments has 4-5 rows per play, which would weight averages).
     loss = {
-        tuple(r[:-5]): r[-5:]
+        tuple(r[:-6]): r[-6:]
         for r in con.execute(
-            f"""SELECT {sel}, {", ".join(f"AVG(l.{t})" for t in NOTE_TYPES)}
+            f"""SELECT {sel}, {", ".join(f"AVG(l.{t})" for t in NOTE_TYPES)}, AVG(p.achievement)
                 FROM plays_charted p JOIN play_loss l ON l.player_id = p.player_id AND l.play_key = p.key
                 WHERE p.player_id = ? GROUP BY {", ".join(cols)}""",
             (player_id,),
@@ -49,7 +50,8 @@ def note_type_stats(con: sqlite3.Connection, player_id: str, group: str = "diffi
         d = dict(r)
         g = tuple(d[n] for n in names)
         item = {n: d[n] for n in names}
-        item.update(plays=d["plays"], avgAchievement=d["avg_achievement"], noteTypes={})
+        per_play = loss.get(g, [None] * 6)
+        item.update(plays=d["plays"], avgAchievement=per_play[5], noteTypes={})
         for i, t in enumerate(NOTE_TYPES):
             notes = d[f"{t}_notes"] or 0
             errs = sum(d[f"{t}_{k}"] or 0 for k in ("great", "good", "miss"))
@@ -57,7 +59,7 @@ def note_type_stats(con: sqlite3.Connection, player_id: str, group: str = "diffi
                 "notes": notes, "great": d[f"{t}_great"] or 0, "good": d[f"{t}_good"] or 0,
                 "miss": d[f"{t}_miss"] or 0,
                 "errorRate": errs / notes if notes else None,
-                "avgLoss": loss.get(g, [None] * 5)[i],  # achievement % lost per play
+                "avgLoss": per_play[i],  # achievement % lost per play
             }
         out.append(item)
     return out
