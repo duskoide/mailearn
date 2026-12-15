@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
-from . import analytics, db
+from . import analytics, db, recommend
 from .config import DXNET_ORIGINS, Settings
 from .ingest import latest_key, parse_upload, store_plays
 from .maishift_client import Maishift, MaishiftError, ReloginRequired, pkce_pair
@@ -242,6 +242,18 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
     @app.get("/api/me/records")
     def my_records(pid: str = Depends(current_player), con: sqlite3.Connection = Depends(get_db)):
         return analytics.records(con, pid)
+
+    @app.get("/api/me/recommendations/rating")
+    def rec_rating(limit: int = Query(20, ge=1, le=100), pid: str = Depends(current_player),
+                   con: sqlite3.Connection = Depends(get_db)):
+        """Charts that would raise DX rating most at a target the player can realistically reach."""
+        return recommend.rating_recommendations(con, pid, limit)
+
+    @app.get("/api/me/recommendations/underperforming")
+    def rec_under(limit: int = Query(20, ge=1, le=100), pid: str = Depends(current_player),
+                  con: sqlite3.Connection = Depends(get_db)):
+        """Charts furthest below the player's own expected score for their constant and difficulty."""
+        return recommend.underperforming(con, pid, limit)
 
     @app.get("/healthz")
     def health():
