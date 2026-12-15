@@ -1,0 +1,200 @@
+import json
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+
+from mailearn import db
+from mailearn.app import SESSION_COOKIE, create_app
+from mailearn.config import Settings
+from mailearn.maishift_client import Maishift
+from mailearn.scoring import analyse
+
+FIXTURE = Path(__file__).parent / "fixtures" / "screenshot_example.json"
+
+
+class FakeMaishift:
+    """Minimal stand-in for maishift's OAuth + API, as an httpx transport."""
+
+    def __init__(self):
+        self.codes = {}  # code -> player id
+        self.refresh_calls = 0
+        self.revoked = []
+        self.lock = threading.Lock()
+        self.valid_refresh = {}  # refresh token -> player id (rotated on use)
+
+    def issue(self, pid):
+        rt = f"msr_{pid}_{time.time_ns()}"
+        self.valid_refresh[rt] = pid
+        return {"access_token": f"msa_{pid}", "expires_in": 7200, "refresh_token": rt}
+
+    def handler(self, req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path == "/api/oauth/token":
+            form = dict(urllib.parse.parse_qsl(req.content.decode()))
+            if form["grant_type"] == "authorization_code":
+                return httpx.Response(200, json=self.issue(self.codes.pop(form["code"])))
+            with self.lock:
+                self.refresh_calls += 1
+                pid = self.valid_refresh.pop(form["refresh_token"], None)
+            if pid is None:
+                return httpx.Response(400, json={"error": "invalid_grant"})
+            time.sleep(0.05)
+            return httpx.Response(200, json=self.issue(pid))
+        if path == "/api/oauth/revoke":
+            self.revoked.append(dict(urllib.parse.parse_qsl(req.content.decode()))["token"])
+            return httpx.Response(200, json={})
+        pid = req.headers.get("Authorization", "").removeprefix("Bearer msa_")
+        if path == "/api/v1/me":
+            return httpx.Response(200, json={"playerId": pid, "handle": f"h{pid}", "region": "intl",
+                                             "regions": ["intl"], "profile": {}})
+        if path == "/api/v1/me/snapshots":
+            return httpx.Response(200, json={"handle": None, "region": "intl", "nextCursor": None,
+                                             "snapshots": [{"id": 1, "syncedAt": "2026-12-15T00:00:00Z",
+                                                            "rating": 13435, "version": 26}]})
+        if path == "/api/v1/me/records":
+            return httpx.Response(200, json={"handle": None, "region": "intl", "version": 26,
+                                             "syncedAt": "2026-12-15T00:00:00Z", "best": {"new": [1], "old": []},
+                                             "records": [{"chartId": 1, "title": "x", "type": "DX",
+                                                          "difficulty": "MASTER", "level": "13", "internalLevel": 132,
+                                                          "achievement": 1003000, "combo": "PLAYED", "sync": "PLAYED",
+                                                          "dxScore": 1, "dxScoreMax": 3, "rating": 290,
+                                                          "ratingAccurate": True}]})
+        return httpx.Response(404, json={"error": "not_found"})
+
+
+@pytest.fixture
+def env(tmp_path):
+    s = Settings(client_id="cid", api_key="key", public_url="http://testserver", db_path=tmp_path / "t.db",
+                 token_enc_key=Fernet.generate_key().decode(), background_jobs=False)
+    fake = FakeMaishift()
+    ms = Maishift(s, transport=httpx.MockTransport(fake.handler))
+    app = create_app(s, ms)
+    return s, fake, ms, app
+
+
+def login(app, fake, pid) -> TestClient:
+    c = TestClient(app)
+    r = c.get("/auth/login", follow_redirects=False)
+    state = urllib.parse.parse_qs(urllib.parse.urlparse(r.headers["location"]).query)["state"][0]
+    fake.codes[f"code{pid}"] = pid
+    r = c.get(f"/auth/callback?code=code{pid}&state={state}", follow_redirects=False)
+    assert r.status_code == 302, r.text
+    assert c.cookies.get(SESSION_COOKIE)
+    return c
+
+
+def upload_token(c) -> str:
+    return c.post("/api/me/upload-token").json()["token"]
+
+
+def test_scoring_matches_screenshot():
+    p = json.loads(FIXTURE.read_text())["plays"][0]
+    a = analyse(p["judgments"], p["achievement"], p["dxScore"], p["dxScoreMax"], p["totalCombo"])
+    assert a["loss"]["tap"] == pytest.approx(0.66441, abs=1e-5)
+    assert a["loss"]["hold"] == pytest.approx(0.04505, abs=1e-5)
+    assert a["loss"]["slide"] == 0 and a["loss"]["touch"] is None
+    assert a["loss"]["break"] < 1e-4
+    assert (a["check_dx_score"], a["check_note_count"], a["check_break_range"]) == (1, 1, 1)
+
+
+def test_upload_flow_and_cursor(env):
+    s, fake, ms, app = env
+    c = login(app, fake, "A")
+    tok = upload_token(c)
+    bot = TestClient(app)  # the bookmarklet: no session cookie
+    h = {"Authorization": f"Bearer {tok}", "Origin": "https://maimaidx-eng.com"}
+    assert bot.get("/api/plays/cursor", headers=h).json() == {"lastKey": None}
+    data = json.loads(FIXTURE.read_text())
+    data["source"] = "maimaidx-eng.com"
+    r = bot.post("/api/plays", headers=h, content=json.dumps(data))
+    assert r.json() == {"imported": 1, "duplicates": 0, "failedChecks": 0, "rejected": []}
+    assert r.headers["access-control-allow-origin"] == "https://maimaidx-eng.com"
+    assert bot.post("/api/plays", headers=h, content=json.dumps(data)).json()["duplicates"] == 1
+    assert bot.get("/api/plays/cursor", headers=h).json()["lastKey"] == data["plays"][0]["key"]
+    assert bot.post("/api/plays", headers={"Authorization": "Bearer nope"}, content="{}").status_code == 401
+    stats = c.get("/api/me/stats/note-types").json()
+    assert stats[0]["noteTypes"]["tap"]["notes"] == 577 and stats[0]["plays"] == 1
+
+
+def test_cors_only_dxnet(env):
+    _, _, _, app = env
+    c = TestClient(app)
+    pre = {"Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type"}
+    ok = c.options("/api/plays", headers={**pre, "Origin": "https://maimaidx.jp"})
+    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == "https://maimaidx.jp"
+    assert "access-control-allow-credentials" not in ok.headers
+    bad = c.options("/api/plays", headers={**pre, "Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in bad.headers
+
+
+def test_players_isolated_and_delete_cascades(env):
+    s, fake, ms, app = env
+    a, b = login(app, fake, "A"), login(app, fake, "B")
+    tok_a = upload_token(a)
+    data = json.loads(FIXTURE.read_text())
+    TestClient(app).post("/api/plays", headers={"Authorization": f"Bearer {tok_a}"}, content=json.dumps(data))
+    a.post("/api/me/records/refresh")
+    assert a.get("/api/me").json()["plays"] == 1
+    assert b.get("/api/me").json()["plays"] == 0 and b.get("/api/me/plays").json() == []
+    assert a.delete("/api/me").json() == {"deleted": True}
+    assert fake.revoked  # grant revoked at maishift
+    con = db.connect(s.db_path)
+    for t in ("plays", "judgments", "play_loss", "records", "sessions", "players"):
+        assert con.execute(f"SELECT COUNT(*) FROM {t} WHERE player_id='A'").fetchone()[0] == 0, t
+    assert a.get("/api/me").status_code == 401
+
+
+def test_concurrent_refresh_rotates_once(env):
+    s, fake, ms, app = env
+    login(app, fake, "A")
+    con = db.connect(s.db_path)
+    con.execute("UPDATE players SET token_expires_at=0 WHERE player_id='A'")
+    results, errors = [], []
+
+    def worker():
+        c2 = db.connect(s.db_path)
+        try:
+            results.append(ms.access_token(c2, "A"))
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker) for _ in range(5)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors and len(results) == 5
+    assert fake.refresh_calls == 1
+    assert con.execute("SELECT needs_relogin FROM players WHERE player_id='A'").fetchone()[0] == 0
+
+
+def test_tokens_encrypted_at_rest(env):
+    s, fake, ms, app = env
+    login(app, fake, "A")
+    raw = Path(s.db_path).read_bytes() + (Path(str(s.db_path) + "-wal").read_bytes()
+                                          if Path(str(s.db_path) + "-wal").exists() else b"")
+    assert b"msa_A" not in raw and b"msr_A" not in raw
+
+
+def test_oauth_state_mismatch_rejected(env):
+    _, fake, _, app = env
+    c = TestClient(app)
+    c.get("/auth/login", follow_redirects=False)
+    fake.codes["x"] = "A"
+    assert c.get("/auth/callback?code=x&state=forged", follow_redirects=False).status_code == 400
+
+
+def test_bad_play_rejected_but_others_stored(env):
+    _, fake, _, app = env
+    c = login(app, fake, "A")
+    tok = upload_token(c)
+    data = json.loads(FIXTURE.read_text())
+    bad = dict(data["plays"][0], key="bad", track=99)  # invalid track number
+    data["plays"].append(bad)
+    r = TestClient(app).post("/api/plays", headers={"Authorization": f"Bearer {tok}"}, content=json.dumps(data))
+    body = r.json()
+    assert r.status_code == 200 and body["imported"] == 1 and body["rejected"][0]["key"] == "bad"

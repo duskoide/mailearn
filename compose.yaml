@@ -1,0 +1,33 @@
+# cloudflared (TLS at Cloudflare, IPv6 egress) -> caddy (routing, plain HTTP) -> api / frontend build
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DB_PATH: /data/app.db
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    networks: [mailearn]
+
+  caddy:
+    image: docker.io/library/caddy:2
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend/build:/srv/frontend:ro   # SvelteKit static build (adapter-static)
+    depends_on: [api]
+    restart: unless-stopped
+    networks: [mailearn]
+
+  cloudflared:
+    image: docker.io/cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --edge-ip-version 6 run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on: [caddy]
+    restart: unless-stopped
+    networks: [mailearn]
+
+networks:
+  mailearn:
+    enable_ipv6: true   # host has no IPv4: containers must reach maishift/Cloudflare over IPv6
