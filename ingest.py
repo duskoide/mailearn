@@ -3,6 +3,7 @@
 Usage:
     python ingest.py import exports/*.json     # load collector JSON files (duplicates are skipped)
     python ingest.py summary                   # loss by difficulty x note type over all plays
+    python ingest.py sync-charts [--region jp] # chart constants from maishift (MAISHIFT_API_KEY in .env)
 
 Scoring (maimai DX, achievement in %):
     base   = sum(note weight x judgment factor) / sum(note weights) x 100, max 100
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -109,10 +111,83 @@ def analyse(play: dict) -> dict:
     }
 
 
+CHART_SCHEMA = """
+CREATE TABLE IF NOT EXISTS charts (
+    chart_id INTEGER, region TEXT, song_id INTEGER, title TEXT, artist TEXT, genre TEXT,
+    chart_type TEXT,          -- music_dx / music_standard (same codes as plays)
+    difficulty TEXT,          -- diff_basic .. diff_remaster (same codes as plays)
+    level TEXT, internal_level REAL, internal_level_source TEXT,
+    version INTEGER, jacket_hash TEXT,
+    PRIMARY KEY (region, chart_id)
+);
+CREATE INDEX IF NOT EXISTS charts_join ON charts (region, jacket_hash, chart_type, difficulty);
+CREATE VIEW IF NOT EXISTS plays_charted AS
+SELECT p.*, c.chart_id, c.internal_level, c.internal_level_source, c.version
+FROM plays p
+LEFT JOIN charts c
+  ON c.region = CASE WHEN p.source LIKE '%maimaidx-eng%' THEN 'intl' ELSE 'jp' END
+ AND c.jacket_hash = p.jacket_hash AND c.chart_type = p.chart_type AND c.difficulty = p.difficulty;
+"""
+
+API_BASE = "https://maimai.shiftpsh.com/api/v1"
+
+
+def load_env() -> dict:
+    env = {}
+    path = Path(__file__).parent / ".env"
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                env[k.strip()] = v.strip().strip('"').strip("'")
+    return env
+
+
+def cmd_sync_charts(region: str) -> None:
+    """Download maishift's song list (costs 10 rate-limit units) and store every chart."""
+    import urllib.request
+
+    key = load_env().get("MAISHIFT_API_KEY")
+    if not key:
+        sys.exit("MAISHIFT_API_KEY missing from .env")
+    req = urllib.request.Request(
+        f"{API_BASE}/songs?region={region}", headers={"X-API-Key": key, "User-Agent": "mailearn/0.1"}
+    )
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = json.load(r)
+    cache = DB_PATH.parent / f"songs_{region}.json"
+    cache.parent.mkdir(exist_ok=True)
+    cache.write_text(json.dumps(data, ensure_ascii=False))
+
+    con = connect()
+    con.execute("DELETE FROM charts WHERE region=?", (region,))
+    n = 0
+    for s in data["songs"]:
+        jacket = re.search(r"/img/Music/([^/?#]+)\.", s.get("jacketUrl") or "")
+        ctype = {"DX": "music_dx", "STANDARD": "music_standard"}.get(s["type"], s["type"])
+        for c in s["charts"]:
+            il = c.get("internalLevel")
+            con.execute(
+                "INSERT INTO charts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (c["id"], region, s["id"], s["title"], s.get("artist"), s.get("genre"), ctype,
+                 "diff_" + c["difficulty"].lower().replace("_", ""), c.get("level"),
+                 il / 10 if il is not None else None, c.get("internalLevelSource"),
+                 s.get("version"), jacket.group(1) if jacket else None),
+            )
+            n += 1
+    con.commit()
+    matched, total = con.execute(
+        "SELECT COUNT(chart_id), COUNT(*) FROM plays_charted"
+    ).fetchone()
+    print(f"stored {n} {region} charts (game data version {data.get('version')}); "
+          f"{matched}/{total} imported plays matched to a chart")
+
+
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(exist_ok=True)
     con = sqlite3.connect(DB_PATH)
     con.executescript(SCHEMA)
+    con.executescript(CHART_SCHEMA)
     return con
 
 
@@ -181,8 +256,15 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("import").add_argument("files", nargs="+")
     sub.add_parser("summary")
+    sc = sub.add_parser("sync-charts", help="download chart constants from maishift (needs .env key)")
+    sc.add_argument("--region", default="jp", choices=["jp", "intl", "na"])
     args = ap.parse_args()
-    cmd_import(args.files) if args.cmd == "import" else cmd_summary()
+    if args.cmd == "import":
+        cmd_import(args.files)
+    elif args.cmd == "sync-charts":
+        cmd_sync_charts(args.region)
+    else:
+        cmd_summary()
 
 
 if __name__ == "__main__":
