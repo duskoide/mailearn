@@ -11,6 +11,24 @@
     alert("mailearn: bookmarklet is missing its settings; copy it again from the mailearn site.");
     return;
   }
+  // On-page status box, so a ~1 minute run doesn't look like nothing is happening.
+  if (window.__MAILEARN_RUNNING) {
+    alert("mailearn: already running — wait for it to finish.");
+    return;
+  }
+  window.__MAILEARN_RUNNING = true;
+  const box = document.createElement("div");
+  box.style.cssText =
+    "position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;padding:10px 14px;border-radius:8px;" +
+    "background:#1d2433;color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.35)";
+  document.body.appendChild(box);
+  const status = (msg) => (box.textContent = "mailearn: " + msg);
+  const finish = (msg) => {
+    status(msg);
+    window.__MAILEARN_RUNNING = false;
+    setTimeout(() => box.remove(), 8000);
+  };
+  status("starting…");
   const api = async (path, init = {}) => {
     const res = await fetch(cfg.endpoint + path, {
       ...init,
@@ -25,7 +43,7 @@
   const JUDGE_COLS = ["critical", "perfect", "great", "good", "miss"];
 
   if (!location.pathname.startsWith(BASE)) {
-    alert("mailearn: open maimai DX NET (logged in) first, then run this bookmark.");
+    finish("open maimai DX NET (logged in) first, then run this bookmark.");
     return;
   }
 
@@ -76,7 +94,7 @@
     b.querySelector("div.playlog_top_container"),
   );
   if (!blocks.length) {
-    alert("mailearn: no plays found on the record page (logged out, or layout changed?).");
+    finish("no plays found on the record page (logged out, or layout changed?).");
     return;
   }
 
@@ -109,7 +127,7 @@
   const cut = lastKey ? entries.findIndex((e) => e.key === lastKey) : -1;
   const todo = cut >= 0 ? entries.slice(0, cut) : entries;
   if (!todo.length) {
-    alert("mailearn: no new plays since your last upload.");
+    finish("no new plays since your last upload.");
     return;
   }
   if (cut < 0 && lastKey) {
@@ -168,7 +186,7 @@
   const failures = [];
   for (let i = 0; i < todo.length; i++) {
     const e = todo[i];
-    console.log(`mailearn: ${i + 1}/${todo.length} ${e.title}`);
+    status(`reading play ${i + 1} of ${todo.length}: ${e.title}`);
     try {
       if (!e.idx) throw new Error("no idx");
       const doc = await getDoc(`/record/playlogDetail/?idx=${encodeURIComponent(e.idx)}`);
@@ -186,15 +204,19 @@
   const idxOf = (k) => todo.findIndex((e) => e.key === k);
   const cutoff = failures.length ? Math.max(...failures.map((f) => idxOf(f.key))) : -1;
   const safe = cutoff >= 0 ? plays.filter((p) => idxOf(p.key) > cutoff) : plays;
+  status(`uploading ${safe.length} play(s)…`);
   const result = await api("/api/plays", {
     method: "POST",
     body: JSON.stringify({ source: location.host, collectorVersion: 2, plays: safe, failures }),
   });
-  alert(
-    `mailearn: uploaded ${result.imported} new play(s)` +
+  finish(
+    `done — uploaded ${result.imported} new play(s)` +
       (result.duplicates ? `, ${result.duplicates} already stored` : "") +
       (failures.length ? `, ${failures.length} could not be read (will retry next time)` : "") +
       (result.rejected?.length ? `, ${result.rejected.length} rejected by the server` : "") +
       (result.failedChecks ? `. ${result.failedChecks} failed consistency checks` : ""),
   );
-})().catch((err) => alert("mailearn error: " + err.message));
+})().catch((err) => {
+  window.__MAILEARN_RUNNING = false;
+  alert("mailearn error: " + err.message);
+});
