@@ -147,8 +147,13 @@ export interface RatingItem {
 	targetAchievement: number;
 	targetRank: string;
 	expectedAchievement: number;
-	/** within reach: usual score reaches it; close: next rank is near the player's best on this chart */
+	/** from the chance when known (>=60% / >=35% / >=15%); otherwise the own-curve rules */
 	reach: 'within reach' | 'close' | 'stretch';
+	/** estimated chance of reaching the target: players around this rating on this chart, adjusted
+	 * by the player's own scores and current best. Null when maishift has no stats for the chart. */
+	chance: number | null;
+	/** chance x gain; the server's ordering */
+	expectedGain: number;
 	/** achievement % still needed (played charts only) */
 	need: number | null;
 	/** share of the still-lost achievement (101 - best) the step needs; lower is easier */

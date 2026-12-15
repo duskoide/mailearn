@@ -24,6 +24,9 @@ export interface RecRow {
 	targetAchievement: number | null;
 	/** rating tab only: how hard the step is (share of lost achievement to win back) */
 	effort: number | null;
+	/** rating tab only: estimated chance of reaching the target, when known */
+	chance: number | null;
+	gain: number | null;
 	ladder: LadderStep[] | null;
 	/** one or two plain sentences under the bar */
 	why: string[];
@@ -32,9 +35,17 @@ export interface RecRow {
 const pct = (v: number) => `${v.toFixed(2)}%`;
 const poolName = (p: 'new' | 'old') => (p === 'new' ? 'New 15' : 'Old 35');
 
+const share = (p: number) => `${Math.round(p * 100)}%`;
+
 function ratingRow(i: RatingItem, floors: Record<'new' | 'old', number>): RecRow {
 	const why: string[] = [];
-	if (!i.played) {
+	if (i.chance != null) {
+		why.push(
+			i.played
+				? `${(i.need ?? 0).toFixed(2)}% more for ${i.targetRank}: about a ${share(i.chance)} chance, judging by how players around your rating do on this chart and by your own scores.`
+				: `About a ${share(i.chance)} chance of ${i.targetRank} here, judging by players around your rating. Enough to enter your ${poolName(i.pool)} (cut-off ${floors[i.pool]}).`
+		);
+	} else if (!i.played) {
 		why.push(
 			`Your usual score here already reaches ${i.targetRank}, enough to enter your ${poolName(i.pool)} (cut-off ${floors[i.pool]}).`
 		);
@@ -67,6 +78,8 @@ function ratingRow(i: RatingItem, floors: Record<'new' | 'old', number>): RecRow
 		targetRank: i.targetRank,
 		targetAchievement: i.targetAchievement,
 		effort: i.effort,
+		chance: i.chance,
+		gain: i.gain,
 		ladder: i.ladder,
 		why
 	};
@@ -103,6 +116,8 @@ function underRow(i: UnderItem, kind: 'weak' | 'revisit'): RecRow {
 		targetRank: null,
 		targetAchievement: null,
 		effort: null,
+		chance: null,
+		gain: null,
 		ladder: kind === 'revisit' ? (i.ladder ?? null) : null,
 		why: kind === 'weak' ? diagnosis(i) : ['Likely an old score. One replay should bring it up to your current level.']
 	};
