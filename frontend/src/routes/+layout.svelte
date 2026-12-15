@@ -85,7 +85,11 @@
 		{:else}
 			{#if session.me?.needsRelogin}
 				<div class="notice relogin" role="status">
-					Your maishift authorization has expired, so records can't be refreshed.
+					mailearn can no longer read your maishift records (the login expired or was disconnected).
+					{#if session.me.deleteAt}
+						To protect your privacy, your mailearn data will be deleted on
+						{new Date(session.me.deleteAt).toLocaleDateString(undefined, { dateStyle: 'medium' })} unless you log in again.
+					{/if}
 					<a href="/auth/login" data-sveltekit-reload>Log in with maishift again</a>
 				</div>
 			{/if}

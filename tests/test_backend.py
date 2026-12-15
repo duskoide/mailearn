@@ -27,6 +27,12 @@ class FakeMaishift:
         self.revoked = []
         self.lock = threading.Lock()
         self.valid_refresh = {}  # refresh token -> player id (rotated on use)
+        self.disconnected = set()  # players who removed the app on maishift's side
+        self.down = False  # simulate a maishift outage
+
+    def disconnect(self, pid):
+        self.disconnected.add(pid)
+        self.valid_refresh = {k: v for k, v in self.valid_refresh.items() if v != pid}
 
     def issue(self, pid):
         rt = f"msr_{pid}_{time.time_ns()}"
@@ -35,6 +41,8 @@ class FakeMaishift:
 
     def handler(self, req: httpx.Request) -> httpx.Response:
         path = req.url.path
+        if self.down:
+            return httpx.Response(503, json={"error": "unavailable"})
         if path == "/api/oauth/token":
             form = dict(urllib.parse.parse_qsl(req.content.decode()))
             if form["grant_type"] == "authorization_code":
@@ -50,6 +58,8 @@ class FakeMaishift:
             self.revoked.append(dict(urllib.parse.parse_qsl(req.content.decode()))["token"])
             return httpx.Response(200, json={})
         pid = req.headers.get("Authorization", "").removeprefix("Bearer msa_")
+        if pid in self.disconnected:
+            return httpx.Response(401, json={"error": "invalid_token"})
         if path == "/api/v1/me":
             return httpx.Response(200, json={"playerId": pid, "handle": f"h{pid}", "region": "intl",
                                              "regions": ["intl"], "profile": {}})
@@ -261,3 +271,80 @@ def test_upload_rate_limited(env):
     bot = TestClient(app)
     codes = [bot.get("/api/plays/cursor", headers={"Authorization": f"Bearer {tok}"}).status_code for _ in range(32)]
     assert codes[:30] == [200] * 30 and codes[30:] == [429, 429]
+
+
+def _player(s, pid):
+    con = db.connect(s.db_path)
+    try:
+        return con.execute("SELECT needs_relogin, relogin_since, access_checked_at FROM players WHERE player_id=?",
+                           (pid,)).fetchone()
+    finally:
+        con.close()
+
+
+def test_disconnect_on_maishift_is_detected_and_purged(env):
+    from mailearn import housekeeping
+    s, fake, ms, app = env
+    a, b = login(app, fake, "A"), login(app, fake, "B")
+    tok = upload_token(a)
+    p = json.loads(FIXTURE.read_text())
+    assert TestClient(app).post("/api/plays", json=p, headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+    fake.disconnect("A")
+    con = db.connect(s.db_path)
+    now = time.time()
+    assert housekeeping.check_connections(con, ms, now) == {"checked": 2, "lost": 1, "errors": 0}
+    assert _player(s, "A")["needs_relogin"] == 1 and _player(s, "A")["relogin_since"] is not None
+    assert _player(s, "B")["needs_relogin"] == 0 and _player(s, "B")["access_checked_at"] is not None
+    assert a.get("/api/me").json()["deleteAt"] and b.get("/api/me").json()["deleteAt"] is None
+    # checked players aren't checked again within a day
+    assert housekeeping.check_connections(con, ms, now + 60) == {"checked": 0, "lost": 0, "errors": 0}
+    # grace period: kept for 30 days, then everything is deleted
+    assert housekeeping.purge_disconnected(con, now + 29 * 86400) == 0
+    assert housekeeping.purge_disconnected(con, now + 31 * 86400) == 1
+    assert _player(s, "A") is None and _player(s, "B") is not None
+    assert con.execute("SELECT COUNT(*) FROM plays WHERE player_id='A'").fetchone()[0] == 0
+    con.close()
+
+
+def test_login_again_cancels_purge(env):
+    from mailearn import housekeeping
+    s, fake, ms, app = env
+    login(app, fake, "A")
+    fake.disconnect("A")
+    con = db.connect(s.db_path)
+    housekeeping.check_connections(con, ms)
+    fake.disconnected.discard("A")
+    login(app, fake, "A")  # reconnects from maishift
+    assert _player(s, "A")["needs_relogin"] == 0 and _player(s, "A")["relogin_since"] is None
+    assert housekeeping.purge_disconnected(con, time.time() + 60 * 86400) == 0
+    con.close()
+
+
+def test_maishift_outage_never_counts_against_players(env):
+    from mailearn import housekeeping
+    s, fake, ms, app = env
+    login(app, fake, "A")
+    fake.down = True
+    con = db.connect(s.db_path)
+    assert housekeeping.check_connections(con, ms) == {"checked": 0, "lost": 0, "errors": 1}
+    assert _player(s, "A")["needs_relogin"] == 0 and _player(s, "A")["access_checked_at"] is None
+    con.close()
+
+
+def test_old_database_gets_new_columns(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE players (player_id TEXT PRIMARY KEY, handle TEXT, region TEXT, profile_json TEXT,"
+                " access_token_enc TEXT, refresh_token_enc TEXT, token_expires_at REAL,"
+                " needs_relogin INTEGER NOT NULL DEFAULT 0, upload_token_hash TEXT UNIQUE, records_synced_at TEXT,"
+                " created_at TEXT, updated_at TEXT)")
+    old.execute("INSERT INTO players (player_id, needs_relogin) VALUES ('X', 1), ('Y', 0)")
+    old.commit()
+    old.close()
+    db.init(path)
+    db.init(path)  # idempotent
+    con = db.connect(path)
+    rows = {r[0]: r[1] for r in con.execute("SELECT player_id, relogin_since FROM players")}
+    assert rows["X"] is not None and rows["Y"] is None  # existing lockouts start their grace period
+    con.close()
