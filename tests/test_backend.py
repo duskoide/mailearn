@@ -151,6 +151,8 @@ def test_players_isolated_and_delete_cascades(env):
     data = json.loads(FIXTURE.read_text())
     TestClient(app).post("/api/plays", headers={"Authorization": f"Bearer {tok_a}"}, content=json.dumps(data))
     a.post("/api/me/records/refresh")
+    assert a.get("/api/me/charts/search", params={"q": "x"}).json() == {"songs": []}  # no charts synced
+    assert TestClient(app).get("/api/me/charts/search", params={"q": "x"}).status_code == 401
     me_a = a.get("/api/me").json()
     assert me_a["plays"] == 1 and me_a["name"] == "NA" and me_a["iconUrl"] == "https://img.example/A.png"
     assert b.get("/api/me").json()["plays"] == 0 and b.get("/api/me/plays").json() == []
