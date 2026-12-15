@@ -1,0 +1,83 @@
+import pytest
+
+from mailearn import db, recommend
+from mailearn.recommend import chart_rating, fit_curve
+
+
+@pytest.mark.parametrize("const,ach,ap,expected", [
+    (13.0, 100.5, False, 292),   # SSS+: 13.0 * 100.5 * 22.4 / 100 = 292.656
+    (13.0, 100.5, True, 293),    # AP bonus
+    (12.9, 99.0, False, 265),    # SS 20.8
+    (12.9, 98.9999, False, 263), # just-under-SS special coefficient 20.6
+    (13.5, 97.0, False, 261),    # S 20.0
+    (14.0, 101.0, False, 315),   # capped at 100.5
+])
+def test_chart_rating(const, ach, ap, expected):
+    assert chart_rating(const, ach, ap) == expected
+
+
+def test_curve_is_nonincreasing_and_extrapolates_down():
+    pts = [(12.0 + i * 0.05, 99.5 - i * 0.1 + (0.8 if i % 7 == 0 else 0)) for i in range(40)]
+    c = fit_curve(pts)
+    assert all(a >= b for a, b in zip(c.ys, c.ys[1:]))
+    assert c(c.xs[-1] + 1.0) < c(c.xs[-1])
+
+
+def _seed(con, pid="P"):
+    con.execute("INSERT INTO players (player_id, handle, region) VALUES (?,?,?)", (pid, "h", "intl"))
+    rows, cid = [], 0
+    # 60 old-version EXPERT charts 12.0-13.4, scoring a smooth decline; 15 new-version ones.
+    for i in range(75):
+        cid += 1
+        const = round(12.0 + (i % 15) * 0.1, 1)
+        version = 26 if i >= 60 else 20
+        ach = round(100.3 - (const - 12.0) * 2.0, 4)
+        con.execute("INSERT INTO charts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ("intl", cid, cid, f"song{cid}", "", "", "music_dx", "diff_expert", "x", const,
+                     "community", version, f"j{cid}"))
+        rows.append((pid, "intl", cid, f"song{cid}", "music_dx", "diff_expert", "x", const, ach,
+                     "PLAYED", "PLAYED", 0, 0, chart_rating(const, ach), 1, None))
+    # mark best pools by rating
+    rows.sort(key=lambda r: -r[13])
+    new = [r for r in rows if r[2] > 60][:15]
+    old = [r for r in rows if r[2] <= 60][:35]
+    for r in rows:
+        tag = "new" if r in new else "old" if r in old else None
+        con.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (*r[:15], tag))
+    # one unplayed old-version chart in range, one far underperforming record
+    con.execute("INSERT INTO charts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("intl", 999, 999, "unplayed", "", "", "music_dx", "diff_expert", "13", 13.3,
+                 "community", 26, "j999"))  # new pool: S at 13.3 = 258 > new floor 254
+    con.execute("UPDATE records SET achievement=93.0 WHERE player_id=? AND chart_id=5", (pid,))
+
+
+def test_recommendations(tmp_path):
+    path = tmp_path / "r.db"
+    db.init(path)
+    con = db.connect(path)
+    _seed(con)
+    rec = recommend.rating_recommendations(con, "P", 100)
+    assert rec["pools"]["new"]["count"] == 15 and rec["pools"]["old"]["count"] == 35
+    assert all(i["gain"] > 0 for i in rec["items"])
+    gains = [i["gain"] for i in rec["items"]]
+    assert gains == sorted(gains, reverse=True)
+    unplayed = [i for i in rec["items"] if not i["played"]]
+    assert unplayed and unplayed[0]["chartId"] == 999 and unplayed[0]["pool"] == "new"
+    assert unplayed[0]["gain"] == 258 - rec["pools"]["new"]["floor"]
+    for i in rec["items"]:  # recomputed rating at the target is consistent
+        assert i["ratingAtTarget"] == chart_rating(i["internalLevel"], i["targetAchievement"])
+
+    under = recommend.underperforming(con, "P", 10)
+    all_items = under["items"] + under["neglected"]
+    assert all_items[0]["chartId"] == 5 or under["neglected"][0]["chartId"] == 5
+    assert all(i["residual"] <= -0.5 for i in under["items"])
+
+
+def test_other_player_sees_nothing(tmp_path):
+    path = tmp_path / "r.db"
+    db.init(path)
+    con = db.connect(path)
+    _seed(con)
+    con.execute("INSERT INTO players (player_id) VALUES ('Q')")
+    assert recommend.rating_recommendations(con, "Q")["items"] == []
+    assert recommend.underperforming(con, "Q")["items"] == []
