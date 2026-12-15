@@ -11,7 +11,7 @@
 
 <aside class="card detail" aria-label="Selected chart" aria-live="polite">
 	<div class="head">
-		<Jacket hash={row.jacketHash} size={88} />
+		<Jacket hash={row.jacketHash} size={128} />
 		<div class="title">
 			<h2>{row.title}</h2>
 			<div class="meta">

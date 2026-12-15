@@ -13,7 +13,7 @@
 
 <article class="card rec">
 	<div class="head">
-		<Jacket hash={row.jacketHash} size={48} />
+		<Jacket hash={row.jacketHash} size={64} />
 		<div class="title">
 			<h3>{row.title}</h3>
 			<div class="meta">

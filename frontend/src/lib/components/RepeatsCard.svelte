@@ -52,7 +52,7 @@
 				{@const last = c.attempts[c.attempts.length - 1]}
 				{@const m = movers(c)}
 				<li>
-					<Jacket hash={c.jacketHash} size={40} />
+					<Jacket hash={c.jacketHash} size={52} />
 					<div class="main">
 						<span class="title">{c.title}</span>
 						<span class="meta">

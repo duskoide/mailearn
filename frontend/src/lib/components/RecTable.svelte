@@ -42,7 +42,7 @@
 			</div>
 			{#each rows as row (row.key)}
 				<button class="row item" aria-pressed={selected === row.key} onclick={() => onselect(row.key)}>
-					<Jacket hash={row.jacketHash} size={40} />
+					<Jacket hash={row.jacketHash} size={56} />
 					<span class="t">
 						<span class="name">{row.title}</span>
 						<span class="meta">
@@ -77,10 +77,10 @@
 	}
 	.grid {
 		min-width: 760px;
-		--cols: 40px minmax(180px, 1fr) 76px 76px minmax(140px, 220px) 72px;
+		--cols: 56px minmax(164px, 1fr) 76px 76px minmax(140px, 220px) 72px;
 	}
 	.grid.ladder {
-		--cols: 40px minmax(180px, 1fr) 72px 72px repeat(6, 54px);
+		--cols: 56px minmax(164px, 1fr) 72px 72px repeat(6, 54px);
 	}
 	.row {
 		display: grid;
