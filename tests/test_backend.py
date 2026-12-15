@@ -62,7 +62,8 @@ class FakeMaishift:
             return httpx.Response(401, json={"error": "invalid_token"})
         if path == "/api/v1/me":
             return httpx.Response(200, json={"playerId": pid, "handle": f"h{pid}", "region": "intl",
-                                             "regions": ["intl"], "profile": {}})
+                                             "regions": ["intl"],
+                                             "profile": {"name": f"N{pid}", "iconUrl": f"https://img.example/{pid}.png"}})
         if path == "/api/v1/me/snapshots":
             return httpx.Response(200, json={"handle": None, "region": "intl", "nextCursor": None,
                                              "snapshots": [{"id": 1, "syncedAt": "2026-12-15T00:00:00Z",
@@ -150,7 +151,8 @@ def test_players_isolated_and_delete_cascades(env):
     data = json.loads(FIXTURE.read_text())
     TestClient(app).post("/api/plays", headers={"Authorization": f"Bearer {tok_a}"}, content=json.dumps(data))
     a.post("/api/me/records/refresh")
-    assert a.get("/api/me").json()["plays"] == 1
+    me_a = a.get("/api/me").json()
+    assert me_a["plays"] == 1 and me_a["name"] == "NA" and me_a["iconUrl"] == "https://img.example/A.png"
     assert b.get("/api/me").json()["plays"] == 0 and b.get("/api/me/plays").json() == []
     assert a.delete("/api/me").json() == {"deleted": True}
     assert fake.revoked  # grant revoked at maishift

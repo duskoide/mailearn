@@ -200,10 +200,13 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
     @app.get("/api/me")
     def me(pid: str = Depends(current_player), con: sqlite3.Connection = Depends(get_db)):
         p = con.execute("SELECT handle, region, needs_relogin, relogin_since, upload_token_hash IS NOT NULL AS has_upload,"
-                        " records_synced_at FROM players WHERE player_id=?", (pid,)).fetchone()
+                        " records_synced_at, profile_json FROM players WHERE player_id=?", (pid,)).fetchone()
+        profile = (json.loads(p["profile_json"]) if p["profile_json"] else {}).get("profile") or {}
         n_plays = con.execute("SELECT COUNT(*) FROM plays WHERE player_id=?", (pid,)).fetchone()[0]
         n_rec = con.execute("SELECT COUNT(*) FROM records WHERE player_id=?", (pid,)).fetchone()[0]
         return {"playerId": pid, "handle": p["handle"], "region": p["region"],
+                # in-game name and icon; the icon is SEGA's URL as maishift gives it (hotlinked, not copied)
+                "name": profile.get("name"), "iconUrl": profile.get("iconUrl"),
                 "needsRelogin": bool(p["needs_relogin"]), "hasUploadToken": bool(p["has_upload"]),
                 "recordsSyncedAt": p["records_synced_at"], "plays": n_plays, "records": n_rec,
                 # when lost maishift access, data is deleted at this time unless the player logs in again

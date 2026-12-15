@@ -32,9 +32,12 @@
 		{ href: '/stats', label: 'Stats' },
 		{ href: '/plays', label: 'Plays' },
 		{ href: '/records', label: 'Records' },
-		{ href: '/bookmarklet', label: 'Bookmarklet' },
-		{ href: '/account', label: 'Account' }
+		{ href: '/bookmarklet', label: 'Bookmarklet' }
 	];
+
+	// In-game icon from DX NET, hotlinked as maishift gives it; initial if missing or blocked.
+	let iconFailed = $state(false);
+	const initial = $derived((session.me?.name || session.me?.handle || '?').trim().charAt(0).toUpperCase());
 </script>
 
 <div class="shell">
@@ -49,6 +52,19 @@
 			{#if recs.total != null}
 				<span class="rating"><span class="lbl">Rating</span> <span class="num">{num(recs.total)}</span></span>
 			{/if}
+			<a
+				class="account"
+				href="/account"
+				aria-label="Account"
+				title="Account"
+				aria-current={page.url.pathname === '/account' ? 'page' : undefined}
+			>
+				{#if session.me?.iconUrl && !iconFailed}
+					<img src={session.me.iconUrl} alt="" width="32" height="32" referrerpolicy="no-referrer" onerror={() => (iconFailed = true)} />
+				{:else}
+					<span aria-hidden="true">{initial}</span>
+				{/if}
+			</a>
 			<nav aria-label="Main">
 				{#each links as l (l.href)}
 					<a href={l.href} aria-current={page.url.pathname === l.href ? 'page' : undefined}>{l.label}</a>
@@ -128,6 +144,39 @@
 	.rating .num {
 		font-size: 1.05rem;
 		font-weight: 600;
+	}
+	.account {
+		order: 3;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border-radius: 50%;
+		overflow: hidden;
+		background: var(--surface-2);
+		border: 1px solid var(--border-2);
+		color: var(--ink);
+		font-weight: 600;
+		font-size: 0.9rem;
+		text-decoration: none;
+		flex: none;
+		margin-left: auto;
+	}
+	.rating + .account {
+		margin-left: -0.5rem;
+	}
+	.account img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	.account:hover,
+	.account[aria-current='page'] {
+		border-color: var(--ink);
+	}
+	.account[aria-current='page'] {
+		box-shadow: 0 0 0 2px var(--page), 0 0 0 3px var(--ink);
 	}
 	nav {
 		order: 4;

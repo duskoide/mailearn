@@ -7,6 +7,9 @@ export interface Me {
 	playerId: string;
 	handle: string | null;
 	region: string | null;
+	/** in-game name and icon from maishift; the icon is SEGA's URL, shown as given */
+	name: string | null;
+	iconUrl: string | null;
 	needsRelogin: boolean;
 	hasUploadToken: boolean;
 	recordsSyncedAt: string | null;
