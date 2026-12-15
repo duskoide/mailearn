@@ -25,11 +25,11 @@ uv run pytest
 
 For local login, register `http://localhost:8000/auth/callback` as a redirect URL on maishift.
 
-## Deploy (Proxmox, IPv6-only, Cloudflare Tunnel)
+## Deploy (Proxmox CT, Cloudflare Tunnel)
 
 `compose.yaml` chains `cloudflared` → `caddy` (plain HTTP; routes `/api`, `/auth` and `/collector.js` to FastAPI, and serves the SvelteKit static build from `frontend/build`) → `api` (SQLite in `./data`).
 
-1. **Docker:** enable IPv6 on the host. The compose network sets `enable_ipv6`, and `cloudflared` uses `--edge-ip-version 6`.
+1. **Network:** the tunnel is outbound-only, so the CT needs no public or inbound IPv4.
 2. **Cloudflare:** in Zero Trust, create a tunnel with public hostname `https://<domain>` → `http://caddy:80`, and put its token in `CLOUDFLARE_TUNNEL_TOKEN`.
 3. **Environment:** set `PUBLIC_URL=https://<domain>`.
 4. **maishift:** register `https://<domain>/auth/callback` as a redirect URL.
