@@ -225,25 +225,6 @@
 		flex-wrap: wrap;
 		gap: 6px 14px;
 	}
-	.chips {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-	.chip {
-		min-height: 34px;
-		padding: 0 12px;
-		border-radius: 17px;
-		border: 1px solid #2a2a2a;
-		background: transparent;
-		color: var(--ink-2);
-		font-size: 0.78rem;
-	}
-	.chip[aria-pressed='true'] {
-		background: var(--surface-3);
-		color: var(--ink);
-		border-color: #5a5a5a;
-	}
 	.empty {
 		padding: 20px;
 	}

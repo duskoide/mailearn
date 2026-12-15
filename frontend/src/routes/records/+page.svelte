@@ -24,6 +24,37 @@
 	let fDiff = $state('');
 	let fLevel = $state('');
 	let fBest = $state('');
+	let fRank = $state('');
+	let fLamp = $state('');
+	let fType = $state('');
+	let cMin = $state<number | null>(null);
+	let cMax = $state<number | null>(null);
+
+	// Rank thresholds, highest first (matches the server's RANKS).
+	const RANKS: [number, string][] = [
+		[100.5, 'SSS+'], [100.0, 'SSS'], [99.5, 'SS+'], [99.0, 'SS'], [98.0, 'S+'], [97.0, 'S'],
+		[94.0, 'AAA'], [90.0, 'AA'], [80.0, 'A'], [0, 'below A']
+	];
+	const rankOf = (a: number | null) => (a == null ? null : RANKS.find(([t]) => a >= t)![1]);
+	const LAMPS = ['FC', 'FC+', 'AP', 'AP+'];
+	const BEST = [
+		{ id: '', label: 'All' },
+		{ id: 'any', label: 'In best 50' },
+		{ id: 'new', label: 'New 15' },
+		{ id: 'old', label: 'Old 35' },
+		{ id: 'out', label: 'Not in best' }
+	];
+	const active = $derived(
+		!!(q || fDiff || fLevel || fBest || fRank || fLamp || fType || cMin != null || cMax != null)
+	);
+	let more = $state(false);
+	const extra = $derived(
+		[fLevel, fRank, fLamp, fType].filter(Boolean).length + (cMin != null || cMax != null ? 1 : 0)
+	);
+	function clearAll() {
+		q = fDiff = fLevel = fBest = fRank = fLamp = fType = '';
+		cMin = cMax = null;
+	}
 
 	const levels = $derived(
 		[...new Set((records ?? []).map((r) => r.level).filter((l): l is string => !!l))].sort(
@@ -51,13 +82,27 @@
 
 	const shown = $derived.by(() => {
 		const needle = q.trim().toLowerCase();
-		const out = (records ?? []).filter(
-			(r) =>
+		const rankMin = fRank ? RANKS.find(([, n]) => n === fRank)![0] : null;
+		const out = (records ?? []).filter((r) => {
+			const lamp = fmtFlag(r.combo);
+			return (
 				(!needle || (r.title ?? '').toLowerCase().includes(needle)) &&
 				(!fDiff || r.difficulty === fDiff) &&
 				(!fLevel || r.level === fLevel) &&
-				(!fBest || (fBest === 'any' ? r.in_best != null : r.in_best === fBest))
-		);
+				(!fType || r.chart_type === fType) &&
+				(cMin == null || (r.internal_level ?? -1) >= cMin) &&
+				(cMax == null || (r.internal_level ?? 99) <= cMax) &&
+				(!fBest ||
+					(fBest === 'any' ? r.in_best != null : fBest === 'out' ? r.in_best == null : r.in_best === fBest)) &&
+				(!fRank ||
+					(fRank === 'below S'
+						? (r.achievement ?? 0) < 97
+						: fRank === 'below A'
+							? (r.achievement ?? 0) < 80
+							: rankOf(r.achievement) === fRank)) &&
+				(!fLamp || (fLamp === 'none' ? !lamp : lamp === fLamp))
+			);
+		});
 		const dir = desc ? -1 : 1;
 		return out.sort((a, b) => {
 			const x = sortVal(a, sortKey);
@@ -74,6 +119,14 @@
 		}
 	}
 	const aria = (k: SortKey) => (sortKey === k ? (desc ? 'descending' : 'ascending') : 'none');
+	const SORTS: [SortKey, string][] = [
+		['internal_level', 'Constant'],
+		['achievement', 'Achievement'],
+		['rating', 'Rating'],
+		['level', 'Level'],
+		['difficulty', 'Difficulty'],
+		['title', 'Title']
+	];
 	const cols: [SortKey, string, string][] = [
 		['title', 'Song', ''],
 		['difficulty', 'Diff', ''],
@@ -115,22 +168,80 @@
 	{:else}
 		<div class="filters">
 			<input type="search" placeholder="Search title" bind:value={q} aria-label="Search title" />
-			<select bind:value={fDiff} aria-label="Difficulty">
-				<option value="">All difficulties</option>
-				{#each diffs as d (d)}<option value={d}>{diff(d).label}</option>{/each}
-			</select>
-			<select bind:value={fLevel} aria-label="Level">
-				<option value="">All levels</option>
-				{#each levels as l (l)}<option value={l}>{l}</option>{/each}
-			</select>
-			<select bind:value={fBest} aria-label="Rating best">
-				<option value="">All records</option>
-				<option value="any">In best (new + old)</option>
-				<option value="new">Best: new songs</option>
-				<option value="old">Best: old songs</option>
-			</select>
+			<div class="chips" role="group" aria-label="Difficulty">
+				<button class="chip" aria-pressed={!fDiff} onclick={() => (fDiff = '')}>All</button>
+				{#each diffs as d (d)}
+					<button class="chip" aria-pressed={fDiff === d} onclick={() => (fDiff = fDiff === d ? '' : d)}
+						>{diff(d).label}</button
+					>
+				{/each}
+			</div>
+			<div class="chips" role="group" aria-label="Rating best">
+				{#each BEST as b (b.id)}
+					<button class="chip" aria-pressed={fBest === b.id} onclick={() => (fBest = b.id)}>{b.label}</button>
+				{/each}
+			</div>
+			<button class="chip more" aria-expanded={more} aria-controls="more-filters" onclick={() => (more = !more)}>
+				{more ? 'Fewer filters' : 'More filters'}{extra ? ` · ${extra} on` : ''}
+			</button>
+			<div class="row" id="more-filters" class:open={more}>
+				<label class="field"
+					><span class="lbl">Level</span>
+					<select bind:value={fLevel}>
+						<option value="">Any</option>
+						{#each levels as l (l)}<option value={l}>{l}</option>{/each}
+					</select></label
+				>
+				<label class="field"
+					><span class="lbl">Constant</span>
+					<span class="range">
+						<input type="number" step="0.1" min="1" max="15" placeholder="min" bind:value={cMin} aria-label="Constant from" />
+						<span class="muted">–</span>
+						<input type="number" step="0.1" min="1" max="15" placeholder="max" bind:value={cMax} aria-label="Constant to" />
+					</span></label
+				>
+				<label class="field"
+					><span class="lbl">Rank</span>
+					<select bind:value={fRank}>
+						<option value="">Any</option>
+						{#each RANKS.slice(0, -1) as [, n] (n)}<option value={n}>{n}</option>{/each}
+						<option value="below S">Below S</option>
+						<option value="below A">Below A</option>
+					</select></label
+				>
+				<label class="field"
+					><span class="lbl">Combo</span>
+					<select bind:value={fLamp}>
+						<option value="">Any</option>
+						<option value="none">No FC</option>
+						{#each LAMPS as l (l)}<option value={l}>{l}</option>{/each}
+					</select></label
+				>
+				<label class="field"
+					><span class="lbl">Chart</span>
+					<select bind:value={fType}>
+						<option value="">DX + Std</option>
+						<option value="music_dx">DX</option>
+						<option value="music_standard">Standard</option>
+					</select></label
+				>
+				<label class="field"
+					><span class="lbl">Sort</span>
+					<span class="range">
+						<select bind:value={sortKey}>
+							{#each SORTS as [k, label] (k)}<option value={k}>{label}</option>{/each}
+						</select>
+						<button class="dir" onclick={() => (desc = !desc)} aria-label={desc ? 'Descending' : 'Ascending'}
+							>{desc ? '↓' : '↑'}</button
+						>
+					</span></label
+				>
+			</div>
 		</div>
-		<p class="small muted count">{shown.length} of {records.length}</p>
+		<p class="small muted count">
+			{shown.length} of {records.length}
+			{#if active}<button class="clear" onclick={clearAll}>Clear filters</button>{/if}
+		</p>
 		<div class="wrap">
 			<table>
 				<thead>
@@ -157,7 +268,7 @@
 							<td class="r num">{constant(r.internal_level)}</td>
 							<td class="r num">
 								{ach(r.achievement)}
-								{#if fmtFlag(r.combo)}<span class="flag">{fmtFlag(r.combo)}</span>{/if}
+								<span class="flag">{rankOf(r.achievement) ?? ''}{fmtFlag(r.combo) ? ` · ${fmtFlag(r.combo)}` : ''}</span>
 							</td>
 							<td class="r num hide-sm">{r.rating ?? '–'}{r.rating_accurate === 0 ? '*' : ''}</td>
 							<td>{#if r.in_best}<span class="best">{r.in_best}</span>{/if}</td>
@@ -182,18 +293,62 @@
 	}
 	.filters {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
+		flex-direction: column;
+		gap: 10px;
 		margin-top: 1rem;
 	}
-	.filters input {
-		flex: 1 1 12rem;
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px 12px;
 	}
-	.filters select {
-		flex: 1 1 8rem;
+	.more {
+		display: none;
+		align-self: flex-start;
+	}
+	@media (max-width: 700px) {
+		.more {
+			display: inline-block;
+		}
+		.row:not(.open) {
+			display: none;
+		}
+	}
+	.field {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		flex: 1 1 7rem;
+	}
+	.range {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.range input,
+	.range select {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.dir {
+		min-height: 36px;
+		min-width: 36px;
+		padding: 0;
 	}
 	.count {
-		margin: 0.5rem 0 0.25rem;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		margin: 0.75rem 0 0.25rem;
+	}
+	.clear {
+		border: 0;
+		background: none;
+		padding: 0;
+		min-height: 0;
+		color: var(--ink);
+		text-decoration: underline;
+		font-size: inherit;
 	}
 	.wrap {
 		overflow-x: auto;
