@@ -4,3 +4,5 @@ dist/
 __pycache__/
 mailearn-plays-*.json
 .env
+research_notes/
+reports/
