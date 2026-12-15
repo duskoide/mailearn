@@ -1,6 +1,5 @@
 <script lang="ts">
 	import '../app.css';
-	import favicon from '#lib/assets/favicon.svg';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { session } from '#lib/session.svelte.ts';
@@ -37,10 +36,6 @@
 		{ href: '/account', label: 'Account' }
 	];
 </script>
-
-<svelte:head>
-	<link rel="icon" href={favicon} />
-</svelte:head>
 
 <div class="shell">
 	<header class="top">
