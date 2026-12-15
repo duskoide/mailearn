@@ -145,7 +145,12 @@ export interface RatingItem {
 	targetAchievement: number;
 	targetRank: string;
 	expectedAchievement: number;
-	reach: 'within reach' | 'stretch';
+	/** within reach: usual score reaches it; close: next rank is near the player's best on this chart */
+	reach: 'within reach' | 'close' | 'stretch';
+	/** achievement % still needed (played charts only) */
+	need: number | null;
+	/** share of the still-lost achievement (101 - best) the step needs; lower is easier */
+	effort: number | null;
 	ratingNow: number | null;
 	ratingAtTarget: number;
 	gain: number;

@@ -1,7 +1,8 @@
 """Chart recommendations from a player's own best scores (maishift records) and plays.
 
 1. Rating: which charts would raise DX rating most, at a target the player can realistically
-   reach (played charts: next rank; unplayed charts: what they usually score at that constant).
+   reach (played charts: a rank their usual score reaches, or the next rank when it is close to
+   their own best on that chart; unplayed charts: what they usually score at that constant).
 2. Underperforming: charts where the player's best is furthest below what they usually score
    at that chart constant, with a per-note-type diagnosis when we have judgment data.
 
@@ -34,6 +35,16 @@ AP = ("ALL_PERFECT", "ALL_PERFECT_PLUS")
 WINDOW = 0.3          # ± chart constant for the running median
 MIN_POINTS = 5
 STRETCH = 0.75        # achievement % above expectation still shown, labelled "stretch"
+# "Close": reaching the next rank means winning back at most this share of the achievement still
+# lost on the chart (101 - best). 98.8 -> 99.0 is 8% of 2.2 lost; 100.2 -> 100.5 is 37% of 0.8,
+# far harder than its +0.3 looks.
+CLOSE_SHARE = 0.3
+UNPLAYED_LIMIT = 10   # "try something new" suggestions returned besides `limit` played ones
+
+
+def effort(ach: float, target: float) -> float:
+    """Share of the currently lost achievement (out of 101) that must be won back."""
+    return (target - ach) / max(101.0 - ach, 1e-6)
 NEGLECTED = -6.0      # residual (achievement %) below which a record is "replay to update"
 
 
@@ -205,8 +216,17 @@ def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -
         pool = pool_of(r["version"])
         above = [t for t in reversed(TARGET_RANKS) if t[0] > ach]  # ascending thresholds
         reach = [t for t in above if t[0] <= exp]
-        target = reach[-1] if reach else (above[0] if above and above[0][0] <= exp + STRETCH else None)
-        if not target:
+        # The usual score at this constant says what's typical; the player's own best on this
+        # chart says what's possible here. A chart they already play above their usual (often
+        # MASTERs, which pull the per-difficulty offset down) is still a good target when the
+        # next rank is close to that best.
+        if reach:
+            target, label = reach[-1], "within reach"
+        elif above and effort(ach, above[0][0]) <= CLOSE_SHARE:
+            target, label = above[0], "close"
+        elif above and above[0][0] <= exp + STRETCH:
+            target, label = above[0], "stretch"
+        else:
             continue
         new_r = chart_rating(const, target[0], ap)
         g = gain(pool, new_r, r["rating"], bool(r["in_best"]))
@@ -217,7 +237,8 @@ def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -
                 "jacketHash": r["jacket_hash"], "pool": pool, "played": True, "inBest": r["in_best"],
                 "achievement": ach, "rank": rank_of(ach), "targetAchievement": target[0],
                 "targetRank": target[1], "expectedAchievement": round(exp, 4),
-                "reach": "within reach" if target[0] <= exp else "stretch",
+                "reach": label, "need": round(target[0] - ach, 4),
+                "effort": round(effort(ach, target[0]), 4),
                 "ratingNow": r["rating"], "ratingAtTarget": new_r, "gain": g,
                 "ladder": _ladder(pools, pool, const, ach, ap, r["rating"], bool(r["in_best"])),
             })
@@ -248,13 +269,16 @@ def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -
                     "jacketHash": c["jacket_hash"], "pool": pool, "played": False, "inBest": None,
                     "achievement": None, "rank": None, "targetAchievement": target[0],
                     "targetRank": target[1], "expectedAchievement": round(exp, 4), "reach": "within reach",
-                    "ratingNow": None, "ratingAtTarget": new_r, "gain": g,
+                    "need": None, "effort": None, "ratingNow": None, "ratingAtTarget": new_r, "gain": g,
                     "ladder": _ladder(pools, pool, c["internal_level"], None, False, None, False),
                 })
 
-    items.sort(key=lambda i: (-i["gain"], i["reach"] != "within reach",
-                              (i["targetAchievement"] - (i["achievement"] or 0)) if i["played"] else 0))
-    return {"pools": pools, "model": _model_json(model), "items": items[:limit]}
+    # Most rating first; among equal gains, the easiest step (unplayed charts after played ones).
+    items.sort(key=lambda i: (-i["gain"], i["effort"] if i["effort"] is not None else 99))
+    # Unplayed charts get their own allowance so a long list of played ones can't crowd them out.
+    played_items = [i for i in items if i["played"]][:limit]
+    unplayed_items = [i for i in items if not i["played"]][:UNPLAYED_LIMIT]
+    return {"pools": pools, "model": _model_json(model), "items": played_items + unplayed_items}
 
 
 # ---- underperforming charts ---------------------------------------------------------

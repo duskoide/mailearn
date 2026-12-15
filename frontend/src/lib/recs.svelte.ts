@@ -22,6 +22,8 @@ export interface RecRow {
 	tone: Tone;
 	targetRank: string | null;
 	targetAchievement: number | null;
+	/** rating tab only: how hard the step is (share of lost achievement to win back) */
+	effort: number | null;
 	ladder: LadderStep[] | null;
 	/** one or two plain sentences under the bar */
 	why: string[];
@@ -37,14 +39,16 @@ function ratingRow(i: RatingItem, floors: Record<'new' | 'old', number>): RecRow
 			`Your usual score here already reaches ${i.targetRank}, enough to enter your ${poolName(i.pool)} (cut-off ${floors[i.pool]}).`
 		);
 	} else {
-		const best = i.achievement ?? 0;
-		const more = (i.targetAchievement - best).toFixed(2);
+		const more = `${(i.need ?? 0).toFixed(2)}%`;
 		why.push(
-			best >= i.expectedAchievement
-				? `Already above your usual. ${more}% more for ${i.targetRank}.`
-				: i.reach === 'stretch'
-					? `${more}% more for ${i.targetRank}. A stretch: ${(i.targetAchievement - i.expectedAchievement).toFixed(2)}% above your usual.`
-					: `${more}% more for ${i.targetRank}, which your usual score reaches.`
+			i.reach === 'within reach'
+				? `${more} more for ${i.targetRank}, which your usual score at this constant reaches.`
+				: i.reach === 'close'
+					? `Only ${more} more for ${i.targetRank}.` +
+						((i.achievement ?? 0) > i.expectedAchievement
+							? ` You already play this chart ${((i.achievement ?? 0) - i.expectedAchievement).toFixed(2)}% above your usual.`
+							: '')
+					: `${more} more for ${i.targetRank}. A stretch: ${(i.targetAchievement - i.expectedAchievement).toFixed(2)}% above your usual.`
 		);
 	}
 	return {
@@ -58,10 +62,11 @@ function ratingRow(i: RatingItem, floors: Record<'new' | 'old', number>): RecRow
 		best: i.achievement,
 		usual: i.expectedAchievement,
 		headline: `+${i.gain}`,
-		headlineLabel: `rating at ${i.targetRank}`,
+		headlineLabel: i.need != null ? `${i.need.toFixed(2)}% to ${i.targetRank}` : `rating at ${i.targetRank}`,
 		tone: 'up',
 		targetRank: i.targetRank,
 		targetAchievement: i.targetAchievement,
+		effort: i.effort,
 		ladder: i.ladder,
 		why
 	};
@@ -97,6 +102,7 @@ function underRow(i: UnderItem, kind: 'weak' | 'revisit'): RecRow {
 		tone: kind === 'weak' ? 'down' : 'warn',
 		targetRank: null,
 		targetAchievement: null,
+		effort: null,
 		ladder: kind === 'revisit' ? (i.ladder ?? null) : null,
 		why: kind === 'weak' ? diagnosis(i) : ['Likely an old score. One replay should bring it up to your current level.']
 	};
