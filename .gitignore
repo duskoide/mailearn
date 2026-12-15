@@ -3,3 +3,4 @@ exports/
 dist/
 __pycache__/
 mailearn-plays-*.json
+.env
