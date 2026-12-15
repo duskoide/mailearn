@@ -7,6 +7,7 @@ import json
 import secrets
 import sqlite3
 import threading
+from datetime import datetime, timezone
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
-from . import analytics, db, recommend
+from . import analytics, db, housekeeping, recommend
 from .config import DXNET_ORIGINS, Settings
 from .ingest import latest_key, parse_upload, store_plays
 from .maishift_client import Maishift, MaishiftError, ReloginRequired, pkce_pair
@@ -60,7 +61,7 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
     db.init(s.db_path)
     stop = threading.Event()
 
-    def chart_job():
+    def background_job():
         while not stop.is_set():
             con = db.connect(s.db_path)
             try:
@@ -70,6 +71,13 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
                         ms.sync_charts(con, region)
             except Exception as e:  # keep the loop alive; retry next round
                 print(f"chart sync failed: {e}")
+            try:
+                checked = housekeeping.check_connections(con, ms)
+                purged = housekeeping.purge_disconnected(con)
+                if checked["lost"] or checked["errors"] or purged:
+                    print(f"housekeeping: {checked}, purged {purged} disconnected player(s)")
+            except Exception as e:
+                print(f"housekeeping failed: {e}")
             finally:
                 con.close()
             stop.wait(3600)
@@ -77,7 +85,7 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
     @asynccontextmanager
     async def lifespan(_app):
         if s.background_jobs:
-            threading.Thread(target=chart_job, daemon=True).start()
+            threading.Thread(target=background_job, daemon=True).start()
         yield
         stop.set()
 
@@ -185,13 +193,17 @@ def create_app(settings: Settings | None = None, maishift: Maishift | None = Non
 
     @app.get("/api/me")
     def me(pid: str = Depends(current_player), con: sqlite3.Connection = Depends(get_db)):
-        p = con.execute("SELECT handle, region, needs_relogin, upload_token_hash IS NOT NULL AS has_upload,"
+        p = con.execute("SELECT handle, region, needs_relogin, relogin_since, upload_token_hash IS NOT NULL AS has_upload,"
                         " records_synced_at FROM players WHERE player_id=?", (pid,)).fetchone()
         n_plays = con.execute("SELECT COUNT(*) FROM plays WHERE player_id=?", (pid,)).fetchone()[0]
         n_rec = con.execute("SELECT COUNT(*) FROM records WHERE player_id=?", (pid,)).fetchone()[0]
         return {"playerId": pid, "handle": p["handle"], "region": p["region"],
                 "needsRelogin": bool(p["needs_relogin"]), "hasUploadToken": bool(p["has_upload"]),
-                "recordsSyncedAt": p["records_synced_at"], "plays": n_plays, "records": n_rec}
+                "recordsSyncedAt": p["records_synced_at"], "plays": n_plays, "records": n_rec,
+                # when lost maishift access, data is deleted at this time unless the player logs in again
+                "deleteAt": (datetime.fromtimestamp(p["relogin_since"] + housekeeping.RELOGIN_GRACE_DAYS * 86400,
+                                                    timezone.utc).isoformat()
+                             if p["needs_relogin"] and p["relogin_since"] else None)}
 
     @app.delete("/api/me")
     def delete_me(response: Response, pid: str = Depends(current_player), con: sqlite3.Connection = Depends(get_db)):

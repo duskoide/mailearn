@@ -12,6 +12,8 @@ export interface Me {
 	recordsSyncedAt: string | null;
 	plays: number;
 	records: number;
+	/** set when maishift access was lost: data is deleted then unless the player logs in again */
+	deleteAt: string | null;
 }
 
 export interface Meta {

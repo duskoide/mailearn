@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from pathlib import Path
 
 SCHEMA = """
@@ -11,6 +12,8 @@ CREATE TABLE IF NOT EXISTS players (
     handle TEXT, region TEXT, profile_json TEXT,
     access_token_enc TEXT, refresh_token_enc TEXT, token_expires_at REAL,
     needs_relogin INTEGER NOT NULL DEFAULT 0,
+    relogin_since REAL,                   -- when maishift access stopped working (purged after a grace period)
+    access_checked_at REAL,               -- last daily check that maishift still grants access
     upload_token_hash TEXT UNIQUE,
     records_synced_at TEXT,               -- maishift syncedAt of the records we hold
     created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -84,9 +87,20 @@ def connect(path: Path) -> sqlite3.Connection:
     return con
 
 
+# Columns added after the first deploy: CREATE TABLE IF NOT EXISTS won't add them to old databases.
+ADDED_COLUMNS = {"players": {"relogin_since": "REAL", "access_checked_at": "REAL"}}
+
+
 def init(path: Path) -> None:
     con = connect(path)
     con.executescript(SCHEMA)
+    for table, cols in ADDED_COLUMNS.items():
+        have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        for name, typ in cols.items():
+            if name not in have:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {typ}")
+    # Players already locked out before relogin_since existed: start their grace period now.
+    con.execute("UPDATE players SET relogin_since=? WHERE needs_relogin=1 AND relogin_since IS NULL", (time.time(),))
     con.close()
 
 

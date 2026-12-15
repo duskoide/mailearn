@@ -105,7 +105,8 @@ class Maishift:
         expires = time.time() + int(tok.get("expires_in", 7200)) - 60
         con.execute(
             "UPDATE players SET access_token_enc=?, refresh_token_enc=COALESCE(?, refresh_token_enc),"
-            " token_expires_at=?, needs_relogin=0, updated_at=CURRENT_TIMESTAMP WHERE player_id=?",
+            " token_expires_at=?, needs_relogin=0, relogin_since=NULL, updated_at=CURRENT_TIMESTAMP"
+            " WHERE player_id=?",
             (self.enc(tok["access_token"]), self.enc(tok.get("refresh_token")), expires, player_id),
         )
 
@@ -147,8 +148,31 @@ class Maishift:
             return tok["access_token"]
 
     def _relogin(self, con: sqlite3.Connection, player_id: str):
-        con.execute("UPDATE players SET needs_relogin=1 WHERE player_id=?", (player_id,))
+        con.execute("UPDATE players SET needs_relogin=1, relogin_since=COALESCE(relogin_since, ?)"
+                    " WHERE player_id=?", (time.time(), player_id))
         raise ReloginRequired
+
+    def check_connection(self, con: sqlite3.Connection, player_id: str) -> bool:
+        """Whether maishift still lets us read this player (5 units of their own /me budget).
+
+        False means the grant was revoked or expired: the player is marked as needing to log in
+        again. Network errors, rate limits and maishift outages raise instead, so they never
+        count against the player.
+        """
+        try:
+            try:
+                self.me(self.access_token(con, player_id))
+            except MaishiftError as e:
+                if e.status != 401:
+                    raise
+                # An unexpired access token was rejected: confirm with a refresh, which fails
+                # (and marks the player) if the grant itself is gone.
+                con.execute("UPDATE players SET token_expires_at=0 WHERE player_id=?", (player_id,))
+                self.me(self.access_token(con, player_id))
+        except ReloginRequired:
+            return False
+        con.execute("UPDATE players SET access_checked_at=? WHERE player_id=?", (time.time(), player_id))
+        return True
 
     # ---- data ------------------------------------------------------------
     def refresh_records(self, con: sqlite3.Connection, player_id: str, force: bool = False) -> dict:

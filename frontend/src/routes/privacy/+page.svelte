@@ -36,6 +36,11 @@
 		<a href="/account">Account</a> → “Disconnect &amp; delete my data” removes everything immediately and
 		revokes mailearn's access at maishift. Backups containing your data expire within 7 days.
 	</p>
+	<p>
+		If you disconnect mailearn from your maishift settings instead, mailearn notices within a day. Your data is
+		then deleted automatically 30 days later unless you log in again. (maishift reports a disconnected app and
+		an expired login the same way, so the 30 days also protect people whose login simply lapsed.)
+	</p>
 
 	<p class="muted small fine">
 		mailearn is an unofficial, non-commercial fan project, not affiliated with SEGA. Data via maishift
