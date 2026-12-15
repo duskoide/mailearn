@@ -150,6 +150,25 @@ def fit_model(records: list[sqlite3.Row]) -> Model:
 
 
 # ---- rating recommendations ---------------------------------------------------------
+def _gain(pools: dict, pool: str, new_rating: int, current: int | None, in_best: bool) -> int:
+    """How much total rating rises if this chart's rating becomes new_rating."""
+    if in_best:
+        return max(0, new_rating - (current or 0))
+    return max(0, new_rating - pools[pool]["floor"])
+
+
+def _ladder(pools: dict, pool: str, const: float, ach: float | None, ap: bool,
+            current: int | None, in_best: bool) -> list[dict]:
+    """Rating gain at every rank from S to SSS+ (ascending); reached ranks gain nothing."""
+    out = []
+    for t, name, _ in reversed(TARGET_RANKS):
+        r = chart_rating(const, t, ap)
+        reached = ach is not None and ach >= t
+        out.append({"rank": name, "achievement": t, "rating": r, "reached": reached,
+                    "gain": 0 if reached else _gain(pools, pool, r, current, in_best)})
+    return out
+
+
 def _pools(con: sqlite3.Connection, pid: str, region: str, records: list[sqlite3.Row]) -> dict:
     maxv = con.execute("SELECT MAX(version) FROM charts WHERE region=?", (region,)).fetchone()[0] or 0
     new_versions = {maxv, maxv - 1}
@@ -172,9 +191,7 @@ def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -
     pool_of = lambda version: "new" if version in new_versions else "old"
 
     def gain(pool: str, new_rating: int, current: int | None, in_best: bool) -> int:
-        if in_best:
-            return new_rating - (current or 0)
-        return max(0, new_rating - pools[pool]["floor"])
+        return _gain(pools, pool, new_rating, current, in_best)
 
     items = []
     played = set()
@@ -202,6 +219,7 @@ def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -
                 "targetRank": target[1], "expectedAchievement": round(exp, 4),
                 "reach": "within reach" if target[0] <= exp else "stretch",
                 "ratingNow": r["rating"], "ratingAtTarget": new_r, "gain": g,
+                "ladder": _ladder(pools, pool, const, ach, ap, r["rating"], bool(r["in_best"])),
             })
 
     # Unplayed charts in the difficulties and constant range the player actually plays.
@@ -231,6 +249,7 @@ def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -
                     "achievement": None, "rank": None, "targetAchievement": target[0],
                     "targetRank": target[1], "expectedAchievement": round(exp, 4), "reach": "within reach",
                     "ratingNow": None, "ratingAtTarget": new_r, "gain": g,
+                    "ladder": _ladder(pools, pool, c["internal_level"], None, False, None, False),
                 })
 
     items.sort(key=lambda i: (-i["gain"], i["reach"] != "within reach",
@@ -244,6 +263,8 @@ def underperforming(con: sqlite3.Connection, pid: str, limit: int = 20) -> dict:
     if not records:
         return {"model": None, "byDifficulty": [], "items": [], "neglected": []}
     model = fit_model(records)
+    pools = _pools(con, pid, records[0]["region"], records)
+    new_versions = set(pools["newVersions"])
 
     # Per-chart judgment totals from uploaded plays, and the player's baseline error rate per
     # note type at a similar constant, to say *which* note type sank a chart.
@@ -292,12 +313,18 @@ def underperforming(con: sqlite3.Connection, pid: str, limit: int = 20) -> dict:
     items.sort(key=lambda i: i["residual"])
     # Far below expectation usually means one old or abandoned attempt, not a skill gap:
     # list those separately as "replay to update" instead of letting them crowd the list.
-    neglected = [i for i in items if i["residual"] <= NEGLECTED]
+    neglected = [i for i in items if i["residual"] <= NEGLECTED][:limit]
+    by_chart = {r["chart_id"]: r for r in records}
+    for i in neglected:  # replaying these may also raise rating: say how much per rank
+        r = by_chart[i["chartId"]]
+        i["ladder"] = None if r["version"] is None else _ladder(
+            pools, "new" if r["version"] in new_versions else "old", r["internal_level"],
+            r["achievement"], r["combo"] in AP, r["rating"], bool(r["in_best"]))
     under = [i for i in items if NEGLECTED < i["residual"] <= -0.5]
     by_diff = [{"difficulty": d, "records": o["n"], "medianResidual": round(o["rawMedian"], 4),
                 "offsetUsed": round(o["offset"], 4)} for d, o in sorted(model.offsets.items())]
     return {"model": _model_json(model), "byDifficulty": by_diff,
-            "items": under[:limit], "neglected": neglected[:limit]}
+            "items": under[:limit], "neglected": neglected}
 
 
 def _model_json(m: Model) -> dict:

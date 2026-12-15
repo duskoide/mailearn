@@ -81,3 +81,32 @@ def test_other_player_sees_nothing(tmp_path):
     con.execute("INSERT INTO players (player_id) VALUES ('Q')")
     assert recommend.rating_recommendations(con, "Q")["items"] == []
     assert recommend.underperforming(con, "Q")["items"] == []
+
+
+def test_rank_ladder(tmp_path):
+    path = tmp_path / "r.db"
+    db.init(path)
+    con = db.connect(path)
+    _seed(con)
+    rec = recommend.rating_recommendations(con, "P", 100)
+    floors = {k: rec["pools"][k]["floor"] for k in ("new", "old")}
+    for i in rec["items"]:
+        lad = i["ladder"]
+        assert [s["rank"] for s in lad] == ["S", "S+", "SS", "SS+", "SSS", "SSS+"]
+        target = next(s for s in lad if s["rank"] == i["targetRank"])
+        assert target["gain"] == i["gain"]  # the recommended rank agrees with its ladder cell
+        for s in lad:
+            assert s["rating"] == chart_rating(i["internalLevel"], s["achievement"])
+            if i["achievement"] is not None and i["achievement"] >= s["achievement"]:
+                assert s["reached"] and s["gain"] == 0
+            elif i["inBest"]:
+                assert s["gain"] == max(0, s["rating"] - i["ratingNow"])
+            else:
+                assert s["gain"] == max(0, s["rating"] - floors[i["pool"]])
+        gains = [s["gain"] for s in lad if not s["reached"]]
+        assert gains == sorted(gains)  # higher rank never gains less
+
+    under = recommend.underperforming(con, "P", 10)
+    neg = under["neglected"]
+    assert neg and neg[0]["chartId"] == 5  # 93.0% on a 12.4: far below the curve
+    assert len(neg[0]["ladder"]) == 6 and not any(s["reached"] for s in neg[0]["ladder"])
