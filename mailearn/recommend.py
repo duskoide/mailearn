@@ -245,20 +245,21 @@ class Community:
         if self.bs is None:
             self.bs = _difficulties(self.stats)
 
-    def chance(self, chart_id: int, difficulty: str, threshold: float, best: float | None) -> float:
+    def chance(self, chart_id: int, difficulty: str, threshold: float, best: float | None,
+               const: float | None = None) -> float:
         """P(best reaches threshold), given the best is already `best`.
 
         Conditional on the current best: P(threshold) / P(best), where the best's own difficulty is
         interpolated between the ranks around it (98.3 counts as a little above S+). Capped at 1."""
         bs = self.bs[chart_id]
-        p = self.skill.chance(bs[threshold], difficulty)
+        p = self.skill.chance(bs[threshold], difficulty, const)
         if best is not None and best >= 97.0:
             ts = community.THRESHOLDS
             i = max(j for j, t in enumerate(ts) if t <= best)
             b_have = bs[ts[i]]
             if i + 1 < len(ts):
                 b_have += (best - ts[i]) / (ts[i + 1] - ts[i]) * (bs[ts[i + 1]] - bs[ts[i]])
-            p = min(1.0, p / self.skill.chance(b_have, difficulty))
+            p = min(1.0, p / self.skill.chance(b_have, difficulty, const))
         return p
 
 
@@ -267,7 +268,7 @@ def _community(con: sqlite3.Connection, region: str, records: list) -> Community
     band = community.band_for(total)
     stats = community.load(con, region, band) if band else {}
     bs = _difficulties(stats)
-    obs = [(r["difficulty"], b, int(r["achievement"] >= t))
+    obs = [(r["difficulty"], b, int(r["achievement"] >= t), r["internal_level"])
            for r in records if r["chart_id"] in bs for t, b in bs[r["chart_id"]].items()]
     if len(obs) < 30:  # too few charts in common with the band to place the player
         return None
@@ -317,7 +318,7 @@ def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -
         for t in TARGET_RANKS:
             if ach is not None and t[0] <= ach:
                 continue
-            p = comm.chance(chart_id, difficulty, t[0], ach)
+            p = comm.chance(chart_id, difficulty, t[0], ach, const)
             new_r = chart_rating(const, t[0], ap)
             g = gain(pool, new_r, current, in_best)
             if g > 0 and _label(p):
@@ -440,6 +441,8 @@ def rating_recommendations(con: sqlite3.Connection, pid: str, limit: int = 20) -
     model_json["community"] = comm and {
         "band": list(comm.band), "charts": len(comm.stats), "skill": round(comm.skill.theta, 2),
         "difficultySkill": {d: round(v, 2) for d, v in comm.skill.delta.items()},
+        # the player's strength by constant vs the band (logits), from 12.0 to 15.0
+        "constantSkill": [{"internalLevel": k / 10, "skill": round(v, 2)} for k, v in sorted(comm.skill.curve.items())],
     }
     return {"pools": pools, "model": model_json, "items": played_items + unplayed_items}
 
@@ -491,7 +494,7 @@ def search_charts(con: sqlite3.Connection, pid: str, q: str, limit: int = SEARCH
             stats = ctx and ctx.comm and c["chart_id"] in ctx.comm.bs
             for step in ladder:
                 step["chance"] = (None if step["reached"] or not stats
-                                  else round(ctx.comm.chance(c["chart_id"], c["difficulty"], step["achievement"], ach), 3))
+                                  else round(ctx.comm.chance(c["chart_id"], c["difficulty"], step["achievement"], ach, const), 3))
         s["charts"].append({
             "chartId": c["chart_id"], "chartType": c["chart_type"], "difficulty": c["difficulty"],
             "level": c["level"], "internalLevel": const, "pool": pool,

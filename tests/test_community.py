@@ -41,6 +41,22 @@ def test_fit_recovers_skill():
     assert skill.fit([]).theta == 0.0  # no evidence: the band average
 
 
+def test_fit_finds_constant_curve():
+    rng = random.Random(2)
+    obs = []
+    for _ in range(400):  # charts 12.0-14.0; strong around 13.0-13.4, weak from 13.8 up
+        const = round(rng.uniform(12.0, 14.0), 1)
+        true = 1.0 if 13.0 <= const <= 13.4 else -1.0 if const >= 13.8 else 0.0
+        for b in sorted(rng.uniform(-3, 3) for _ in range(3)):
+            obs.append(("diff_master", b, int(rng.random() < skill.sigmoid(true - b)), const))
+    s = skill.fit(obs)
+    at = lambda c: s.logit("diff_master", c)
+    assert at(13.2) - at(13.9) > 1.0 and at(13.2) - at(12.5) > 0.4  # shape found (shrunk, by design)
+    # far beyond the data the curve returns to the overall level instead of extrapolating
+    assert abs(at(15.0) - s.logit("diff_master")) < 0.1
+    assert at(16.0) == at(15.0) and s.logit("diff_master") == s.logit("diff_master", None)
+
+
 def _store(con, band, chart_id, c):
     total = sum(v for k, v in c.items() if k not in ("FULL_COMBO", "FULL_COMBO_PLUS"))
     con.execute("INSERT OR REPLACE INTO chart_stats VALUES (?,?,?,?,?,?,?,?)",
