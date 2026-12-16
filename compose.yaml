@@ -5,10 +5,22 @@ services:
     env_file: .env
     environment:
       DB_PATH: /data/app.db
+      UV_CACHE_DIR: /tmp/uv-cache
     volumes:
       - ./data:/data
     restart: unless-stopped
     networks: [mailearn]
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
 
   caddy:
     image: docker.io/library/caddy:2
